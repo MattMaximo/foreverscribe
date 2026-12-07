@@ -10,7 +10,7 @@ local FS = ForeverScribe
 local U = FS.Util
 local Try, Call, Clean, Sanitize = U.Try, U.Call, U.Clean, U.Sanitize
 
-FS.VERSION = "0.10.1"
+FS.VERSION = "0.11.0"
 FS.SCHEMA = 1
 FS.EVENT_CAP = 4000
 FS.SESSION_CAP = 200
@@ -566,7 +566,9 @@ function FS.ScanInventory(silent)
 	local bankTotals = char.bank and char.bank.totals or {}
 	local totals = Totals(bagTotals, eqTotals, bankTotals)
 	if (not slots or slots == 0) and next(eq) == nil then return end -- UI teardown read; keep last good state
-	char.snapshot.bags = { items = items, free = free, slots = slots }
+	local prevBags = char.snapshot.bags
+	char.snapshot.bags = { items = items, free = free, slots = slots,
+		containers = FS.Collect.BagContainers(BagIDs()) or (type(prevBags) == "table" and prevBags.containers) or nil }
 	char.snapshot.equipment = eq
 	if state.bagTotals and not silent then
 		local reason = InteractionReason()
@@ -1048,7 +1050,8 @@ function FS.ScanSmall()
 	local d = Col.Durability(SLOT_NAMES)
 	if d then s.durability = d end
 	local hp = Clean((Call("UnitHealthMax", "player")))
-	if hp and hp > 0 then s.buffs = Col.Buffs() end
+	if hp and hp > 0 then FS.StoreAuras(s) end
+	FS.ScanPet()
 	local g = Col.Guild()
 	if g then s.guild = g end
 	local m = Col.Mode()
@@ -1060,16 +1063,41 @@ end
 
 function FS.ScanStats()
 	if not char or state.leaving then return end
+	if Clean((Call("InCombatLockdown"))) then state.statsDirty = true; return end
+	state.statsDirty = nil
 	local st = Col.Stats()
 	if st then char.snapshot.stats = st end
 	local d = Col.Durability(SLOT_NAMES)
 	if d then char.snapshot.durability = d end
 end
 
+-- Buffs and debuffs. An empty list is a real answer (no auras), so it is stored; only a dead/unloaded player
+-- (max health 0: loading screen, teardown) is skipped. In combat auras change constantly and can be secret, so the
+-- scan waits for combat to end (PLAYER_REGEN_ENABLED catches up).
 function FS.ScanBuffs()
 	if not char or state.leaving then return end
+	if Clean((Call("InCombatLockdown"))) then state.auraDirty = true; return end
+	state.auraDirty = nil
 	local hp = Clean((Call("UnitHealthMax", "player")))
-	if hp and hp > 0 then char.snapshot.buffs = Col.Buffs() end
+	if hp and hp > 0 then FS.StoreAuras(char.snapshot) end
+end
+
+-- Both lists or neither: a read the client refused (secret auras) keeps the last good pair and its time.
+function FS.StoreAuras(s)
+	local b, d = Col.Buffs(), Col.Debuffs()
+	if b and d then s.buffs, s.debuffs, s.aurasAt = b, d, now() end
+end
+
+-- The active pet. No pet now: the last one seen is kept, marked active = false (dismissed, dead, or a class
+-- without pets keeps nothing), so a /reload before the pet is re-summoned doesn't wipe it.
+function FS.ScanPet()
+	if not char or state.leaving then return end
+	local p = Col.Pet()
+	if p then p.active = true; char.snapshot.pet = p
+	elseif type(char.snapshot.pet) == "table" and char.snapshot.pet.active then
+		char.snapshot.pet.active = false
+		char.snapshot.pet.inactiveSince = now()
+	end
 end
 
 function FS.ScanEquipmentSets()
@@ -1739,6 +1767,27 @@ function H.UNIT_AURA(unit)
 	if ready() and Clean(unit) == "player" then FS.Schedule("buffs", 3, FS.ScanBuffs) end
 end
 
+-- Character sheet changes (stats from buffs, talents, gear): one scan 3 s after the last change, out of combat.
+function H.UNIT_STATS(unit)
+	if ready() and Clean(unit) == "player" then FS.Schedule("stats", 3, FS.ScanStats) end
+end
+H.UNIT_ATTACK_POWER = H.UNIT_STATS
+H.UNIT_RESISTANCES = H.UNIT_STATS
+function H.COMBAT_RATING_UPDATE() H.UNIT_STATS("player") end
+
+function H.PLAYER_REGEN_ENABLED()
+	if not ready() then return end
+	if state.statsDirty then FS.Schedule("stats", 2, FS.ScanStats) end
+	if state.auraDirty then FS.Schedule("buffs", 2, FS.ScanBuffs) end
+	FS.Schedule("pet", 2, FS.ScanPet)
+end
+
+function H.UNIT_PET(unit)
+	if ready() and Clean(unit) == "player" then FS.Schedule("pet", 2, FS.ScanPet) end
+end
+H.PET_UI_UPDATE = function() H.UNIT_PET("player") end
+H.UNIT_HAPPINESS = function(unit) if Clean(unit) == "pet" then H.UNIT_PET("player") end end
+
 function H.UPDATE_INVENTORY_DURABILITY()
 	if ready() then FS.Schedule("stats", 2, FS.ScanStats) end
 end
@@ -1908,7 +1957,7 @@ local function describe(ev)
 	return ev.type .. " " .. table.concat(bits, " ")
 end
 
-local HELP = "/scribe (options) | help | status | last [n] | snapshot | errors | played on|off | remind <min>|off | way <x> <y> [zone] [title] | way addon auto|native | go | next | back | route [clear|slots] | npcs [target on|off] | tooltip on|off|shift | craftprices on|off | minimap [on|off] | guide | live on|off"
+local HELP = "/scribe (options) | help | status | last [n] | snapshot | errors | played on|off | remind <min>|off | way <x> <y> [zone] [title] | way addon auto|native | go | next | back | route [clear|slots] | npcs [target on|off] | craftprices on|off|debug | minimap [on|off] | guide | live on|off"
 
 local SlashCommand
 function FS.Slash(msg)
@@ -1963,9 +2012,8 @@ function SlashCommand(msg)
 		if FS.Route then FS.Route.Command(arg) end
 	elseif cmd == "npcs" or cmd == "npc" then
 		if FS.Npcs then FS.Npcs.Command(arg) end
-	elseif cmd == "tooltip" or cmd == "prices" then
-		if FS.Tooltip then FS.Tooltip.Command(arg) else Print("the price tooltip needs ForeverScribe 0.6 (restart the game after updating)") end
-	elseif cmd == "craftprices" or cmd == "craft" then
+	elseif cmd == "craftprices" or cmd == "craft" or cmd == "craftdebug" then
+		if cmd == "craftdebug" then arg = "debug" end
 		if FS.Craft then FS.Craft.Command(arg) else Print("craft prices need ForeverScribe 0.8 (restart the game after updating)") end
 	elseif cmd == "minimap" or cmd == "button" then
 		if FS.Minimap then FS.Minimap.Command(arg) else Print("the minimap button needs ForeverScribe 0.10.1 (restart the game after updating)") end

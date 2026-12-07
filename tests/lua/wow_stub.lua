@@ -652,6 +652,7 @@ do -- v0.3 additions live next to this file
 	dofile(here .. "wow_stub_tip.lua")
 	dofile(here .. "wow_stub_craft.lua")
 	dofile(here .. "wow_stub_settings.lua")
+	dofile(here .. "wow_stub_sheet.lua")
 end
 
 return W

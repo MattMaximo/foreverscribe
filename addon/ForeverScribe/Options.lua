@@ -32,22 +32,7 @@ end
 -- Values (pure: the panel and the tests use these; slash commands write the same keys)
 ---------------------------------------------------------------------------
 
--- The tooltip mode is one key, tooltip = "on" | "off" | "shift" (/scribe tooltip on|off|shift); the panel shows it
--- as two checkboxes: "AH prices in tooltips" and, under it, "Only with Shift".
 O.Values = {
-	FOREVERSCRIBE_TOOLTIP = {
-		type = "boolean", default = true,
-		get = function() return settings().tooltip ~= "off" end,
-		set = function(v) settings().tooltip = v and "on" or "off" end,
-	},
-	FOREVERSCRIBE_TOOLTIP_SHIFT = {
-		type = "boolean", default = false,
-		get = function() return settings().tooltip == "shift" end,
-		set = function(v)
-			local s = settings()
-			if s.tooltip ~= "off" then s.tooltip = v and "shift" or "on" end
-		end,
-	},
 	FOREVERSCRIBE_CRAFTPRICES = {
 		type = "boolean", default = true,
 		get = function() return settings().craftprices ~= "off" end,
@@ -103,7 +88,7 @@ end
 function O.RemindLabel(m) return (m or 0) <= 0 and "Off" or (m .. " min") end
 
 ---------------------------------------------------------------------------
--- Status line (read-only): "v0.10.1 · saved 2 min ago · prices 3 h old"
+-- Status line (read-only): "v0.11.0 · saved 2 min ago"
 ---------------------------------------------------------------------------
 
 local function now() return (Try(time)) or 0 end
@@ -117,20 +102,12 @@ local function ago(sec)
 end
 O.Ago = ago
 
-local function age(sec) return (ago(sec):gsub(" ago$", " old"):gsub("^just now$", "fresh")) end
-
 -- The game writes SavedVariables right before each UI session starts (login, /reload), so "saved" is that moment.
 function O.StatusLine(t)
 	t = t or now()
 	local bits = { "v" .. tostring(FS.VERSION) }
 	local loaded = FS.state and FS.state.loadedAt
 	if loaded then bits[#bits + 1] = "saved " .. ago(t - loaded) end
-	local P = FS.Tooltip and FS.Tooltip.Data and FS.Tooltip.Data()
-	if P and tonumber(P.captured) then
-		bits[#bits + 1] = "prices " .. age(t - P.captured)
-	else
-		bits[#bits + 1] = "no prices yet"
-	end
 	return table.concat(bits, " · ")
 end
 
@@ -177,16 +154,9 @@ local function build()
 	end
 
 	-- Short labels only (Matt: "less text"); each control's tooltip holds one short line.
-	header(add, "Prices")
-	local tip = proxy(category, "FOREVERSCRIBE_TOOLTIP", "AH prices in tooltips")
-	local tipInit = Settings.CreateCheckbox(category, tip, "Auction prices on item tooltips.")
-	local shift = proxy(category, "FOREVERSCRIBE_TOOLTIP_SHIFT", "Only with Shift")
-	local shiftInit = Settings.CreateCheckbox(category, shift, "Show prices only while Shift is held.")
-	if shiftInit and shiftInit.SetParentInitializer and tipInit then
-		shiftInit:SetParentInitializer(tipInit, function() return O.Get("FOREVERSCRIBE_TOOLTIP") end)
-	end
+	header(add, "Crafting")
 	local craft = proxy(category, "FOREVERSCRIBE_CRAFTPRICES", "Craft profit")
-	Settings.CreateCheckbox(category, craft, "Cost and profit in the profession window.")
+	Settings.CreateCheckbox(category, craft, "Profit in the profession window (Goonberg prices).")
 
 	header(add, "General")
 	local remind = proxy(category, "FOREVERSCRIBE_REMIND", "Reload reminder")

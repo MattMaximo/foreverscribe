@@ -33,7 +33,7 @@ Information tiers: HOT `$FS summary` (always first) → WARM focused commands (`
 --recipes`, `reputation`, `talents`, `quest`, `mail`, `auctions`, `vendor`, `currencies`, `history`, `gear`, `rate`,
 `craft`, `wowhead …`, `ah`) → COLD `$FS cold addons|keybinds|actionbars|macros` only when asked about their UI.
 `$FS craft --profit [profession]`: known recipes ranked by profit now (cost, sells for, AH cut, skill-up colour;
-unpriceable ones with the reason, never a guessed number). `$FS guide`: their Polestar guide/step/goals (also one "Polestar:" line in `summary`). `$FS way` may say
+unpriceable ones with the reason, never a guessed number; in game the profession window prices crafts with the Goonberg Terminal addon instead, and AH tooltips are Goonberg's). `$FS guide`: their Polestar guide/step/goals (also one "Polestar:" line in `summary`). `$FS way` may say
 "⚠ uncertain" (sources disagree): tell them both spots and which one the command uses; `$FS correction draft <npc>`
 drafts a forever-db fix from their sighting (files only — never submit for them).
 `summary` ends with "New since last check": auction sales/expiries/outbids, new mail, level-ups, rare drops, deaths.
@@ -99,7 +99,8 @@ Gold and AH:
 
 Talents: `$FS talents` → "what next" comes from not-taken nodes marked "(available now)".
 History and "did I finish X": `$FS history last-session|today|7d`, `$FS quest <id|name>`.
-Everything else `$FS` can do (reputation, explored, achievements, collections, stats, mail, bank): `foreverscribe --help` and `skills/AGENT-INSTRUCTIONS.md`.
+Character sheet / auras / pet: `$FS stats` (full breakdown), `$FS buffs` (buffs + debuffs, stacks, time left from the last save), `$FS pet`; durability and equipped bags are in `$FS equipment`.
+Everything else `$FS` can do (reputation, explored, achievements, collections, mail, bank): `foreverscribe --help` and `skills/AGENT-INSTRUCTIONS.md`.
 
 ## Stat priorities
 
@@ -112,7 +113,7 @@ Never hardcode a spec. `$FS wowhead weights` reads the talent tab with the most 
 - Only `https://www.wowhead.com/forever/...` counts. Forever hides item stats until discovered and random-suffix items have none: no stats means unknown, never zero. Say "stats unknown, check in game".
 - Arrive fully contextualized: their spec, currency on hand, what they already know or owns, weakest slots, mat costs and other uses of the currency (other professions too). Gather it all before answering; never answer partially and ask.
 - Check what they did since the question was asked: `vendor` and `craft` read learned recipes and current currency. If they already bought it, say so first.
-- Verify an addon or slash command before giving it. ForeverScribe's real commands (`/scribe` or `/fs`): `/scribe` alone opens its options (Esc → Options → AddOns → ForeverScribe: price tooltip, craft profit, save reminder, arrow) | `help | status | last [n] | snapshot | errors | played on|off | remind <min>|off | tooltip on|off|shift | craftprices on|off | way <x> <y> [zone] [title] | go | next | back | route [clear|slots] | npcs` (`live on|off` only with the opt-in Live addon). `/fs go` takes 3 new routes per session before a /reload. For other addons, say you haven't verified their syntax unless you checked their files.
+- Verify an addon or slash command before giving it. ForeverScribe's real commands (`/scribe` or `/fs`): `/scribe` alone opens its options (Esc → Options → AddOns → ForeverScribe: craft profit, save reminder, arrow) | `help | status | last [n] | snapshot | errors | played on|off | remind <min>|off | craftprices on|off|debug | craftdebug | way <x> <y> [zone] [title] | go | next | back | route [clear|slots] | npcs` (`live on|off` only with the opt-in Live addon). `/fs go` takes 3 new routes per session before a /reload. For other addons, say you haven't verified their syntax unless you checked their files.
 - Read-only. Never automate the game, post, buy or sell. The one write towards the game is `route write` (data-only route slots the player loads with /fs go).
 
 ## Output format

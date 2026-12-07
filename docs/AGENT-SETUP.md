@@ -95,7 +95,7 @@ This is entirely optional and user-run. The CLI and local MCP clients need none 
 | Tier | Tools |
 |---|---|
 | HOT | `summary` (call first) |
-| WARM | `freshness`, `characters`, `quest`, `equipment`, `inventory`, `professions`, `reputation`, `talents`, `explored`, `achievements`, `collections`, `stats`, `currencies`, `lockouts`, `mail`, `auctions`, `vendor`, `events`, `history`, `compare`, `dungeons`, `gear`, `rate`, `craft`, `wowhead`, `import_page`, `ah_price` |
+| WARM | `freshness`, `characters`, `quest`, `equipment`, `inventory`, `professions`, `reputation`, `talents`, `explored`, `achievements`, `collections`, `stats`, `buffs`, `pet`, `currencies`, `lockouts`, `mail`, `auctions`, `vendor`, `events`, `history`, `compare`, `dungeons`, `gear`, `rate`, `craft`, `wowhead`, `import_page`, `ah_price` |
 | COLD | `cold` (`addons`, `keybinds`, `actionbars`, `macros`) |
 | Setup | `doctor` |
 

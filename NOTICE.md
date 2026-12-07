@@ -26,7 +26,20 @@ trademark of its owner; ForeverScribe is not affiliated with it.
 
 `data/vendor-prices.json` lists crafting materials that ordinary vendors sell and one unit's price. The prices are the
 game client's own item data (Forever's `ItemSparse` table, as exported by wago.tools); which items vendors sell comes
-from Wowhead Forever's item pages. Facts about the game, rebuilt with `tools/build_vendor_prices.py`.
+from Wowhead Forever's item pages. Facts about the game, rebuilt with `tools/build_vendor_prices.py` (which also writes
+the same list into the addon as `addon/ForeverScribe/VendorPrices.lua`).
+
+## Goonberg Terminal
+
+When the Goonberg Terminal addon (https://github.com/gusnino123/goonberg, GPL-2.0) is installed, the profession
+window's craft profit calls its public runtime functions (`GoonbergTerminal:Price`, `:ValuePrice`, `:CutRate`) for
+prices. ForeverScribe contains none of its code and does not ship it; it is read only to learn what those functions
+return.
+
+## WoWState
+
+The 0.11 capture additions (full character sheet, debuffs, pet, equipped bags) were checked field by field against
+the WoWState research addon (MIT). ForeverScribe's collectors are its own code; no WoWState code is included.
 
 ## World of Warcraft
 

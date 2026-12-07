@@ -1,14 +1,14 @@
 ## Interface: 16001
 ## Title: ForeverScribe
-## Notes: Read-only journal for your AI agent, plus AH prices in tooltips, craft profit and waypoints. Type /scribe for options.
+## Notes: Read-only journal for your AI agent, plus craft profit (with Goonberg Terminal) and waypoints. Type /scribe for options.
 ## Author: ForeverScribe contributors
-## Version: 0.10.1
+## Version: 0.11.0
 ## IconTexture: Interface\ICONS\INV_Scroll_04
 ## AddonCompartmentFunc: ForeverScribe_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: ForeverScribe_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: ForeverScribe_OnAddonCompartmentLeave
 ## SavedVariables: ForeverScribeDB
-## OptionalDeps: ForeverScribe_Live, ForeverScribe_Prices, Polestar
+## OptionalDeps: ForeverScribe_Live, Polestar, GoonbergTerminal
 
 Util.lua
 Defaults.lua
@@ -17,7 +17,7 @@ Core.lua
 Waypoint.lua
 Npcs.lua
 Route.lua
-Tooltip.lua
+VendorPrices.lua
 Craft.lua
 Guide.lua
 Options.lua

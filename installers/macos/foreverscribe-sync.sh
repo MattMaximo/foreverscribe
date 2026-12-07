@@ -1,8 +1,8 @@
 #!/bin/bash
 # ForeverScribe game-side sync agent (macOS). Ships SavedVariables to wherever your agent runs, and brings back the
-# route and AH prices your agent wrote (`foreverscribe route write`, `foreverscribe prices write`). The only things it
-# writes inside the WoW folder are Interface/AddOns/ForeverScribe_RouteNN/Route.lua (data-only route slots, read by
-# /fs go) and Interface/AddOns/ForeverScribe_Prices/Prices.lua (data-only price file); nothing else.
+# route your agent wrote (`foreverscribe route write`). The only thing it writes inside the WoW folder is
+# Interface/AddOns/ForeverScribe_RouteNN/Route.lua (data-only route slots, read by /fs go); nothing else.
+# (0.11: the AH price file is retired; Goonberg Terminal shows AH prices in game.)
 # Triggered by launchd (WatchPaths on each SavedVariables folder and the synced route folder + a 30-second interval).
 #
 # Settings: $SUPPORT/game.conf (written by install.sh), overridable by environment variables:
@@ -270,12 +270,12 @@ fetch_route() {  # http: ask the receiver for the route (signed); 200 = new file
 	rm -f "$body" "$out"
 }
 
-# relay: one small poll per run; fetch the route / price blob only when its seq moved and its addon is installed
+# relay: one small poll per run; fetch the route blob only when its seq moved and a route slot is installed
 RELAY_GOT="${FOREVERSCRIBE_RELAY_GOT:-$SUPPORT/relay-got}"
 has_slots() { local s; for s in "$ADDONS"/ForeverScribe_Route[0-9][0-9]; do [ -f "$s/$(basename "$s").toc" ] && return 0; done; return 1; }
 relay_pickup() {
 	relay_keys || return 0
-	local ev code rb pb name seq have out blob ts last
+	local ev code rb name seq have out blob ts last
 	ev="$(mktemp "${TMPDIR:-/tmp}/fs-ev.XXXXXX")"
 	code=$(curl -sS -o "$ev" -w '%{http_code}' --connect-timeout 6 --max-time 20 -H @"$RELAY_HDR" \
 		"$RELAY_URL/v1/ch/$RELAY_CH/events?since=0" 2>/dev/null)
@@ -284,14 +284,13 @@ relay_pickup() {
 		403|404) log "relay refused the poll ($code): channel unpaired or relay redeployed. On your agent computer run: foreverscribe relay pair --force"; rm -f "$ev"; return 0 ;;
 		*) rm -f "$ev"; return 0 ;;
 	esac
-	rb=$(relay_bid route); pb=$(relay_bid prices)
+	rb=$(relay_bid route)
 	mkdir -p "$RELAY_GOT"
 	{ tr '{' '\n' < "$ev"; echo; } | sed -n 's/.*"name":"down\/\([0-9a-f]\{32\}\)","seq":\([0-9]*\).*/\1 \2/p' | while read -r b seq; do
-		case "$b" in "$rb") name=route ;; "$pb") name=prices ;; *) continue ;; esac
+		case "$b" in "$rb") name=route ;; *) continue ;; esac
 		have="$(cat "$RELAY_GOT/$name" 2>/dev/null)"; case "$have" in ''|*[!0-9]*) have=0 ;; esac
 		[ "$seq" -gt "$have" ] || continue
-		if [ $name = route ]; then has_slots || continue
-		else [ -f "$PRICE_DIR/ForeverScribe_Prices.toc" ] || continue; fi
+		has_slots || continue
 		blob="$(mktemp "${TMPDIR:-/tmp}/fs-dl.XXXXXX")"; out="$(mktemp "${TMPDIR:-/tmp}/fs-dl.XXXXXX")"
 		code=$(curl -sS -o "$blob" -w '%{http_code}' --connect-timeout 6 --max-time 60 -H @"$RELAY_HDR" \
 			"$RELAY_URL/v1/ch/$RELAY_CH/files/down/$b" 2>/dev/null)
@@ -303,7 +302,7 @@ relay_pickup() {
 				if [ "$ts" -lt "$last" ]; then
 					log "relay offered an older $name than the one installed: ignored"
 				else
-					if [ $name = route ]; then install_route "$out" "relay"; else install_prices "$out" "relay"; fi
+					install_route "$out" "relay"
 					printf '%s' "$ts" > "$RELAY_GOT/$name.t"
 				fi
 			fi
@@ -324,63 +323,6 @@ route_pickup() {
 	fi
 }
 
-# ---- prices (agent -> game) ----
-# `foreverscribe prices write` makes Interface/AddOns/ForeverScribe_Prices/Prices.lua: data only, read by the game at
-# login and /reload for the AH price tooltip. Same rules as a route slot: every line must match PRICE_LINE.
-PRICE_DIR="$ADDONS/ForeverScribe_Prices"
-PRICE_STAMP="${FOREVERSCRIBE_PRICE_STAMP:-$SUPPORT/prices-checked}"
-PRICE_EVERY="${FOREVERSCRIBE_PRICE_EVERY:-300}"   # ask the receiver at most every 5 minutes
-PRICE_MAX=1048576
-PRICE_LINE='^(-- [^[].*|ForeverScribe_PriceData = (\{|nil)|@(v|captured|written|items) = [0-9]+,|@(rev|market|label|other|source) = "[A-Za-z0-9 _.-]*",|@[dp] = \{|@@\[[0-9]+\] = "[0-9,:;]*",|@\},|\})?$'
-PRICE_LINE="${PRICE_LINE//@/	}"
-valid_prices() {
-	[ "$(wc -c < "$1" | tr -d ' ')" -le $PRICE_MAX ] || return 1
-	head -c 200 "$1" | grep -q '^-- ForeverScribe prices' || return 1
-	grep -q '^ForeverScribe_PriceData = {$' "$1" || return 1
-	tail -c 4 "$1" | grep -q '}' || return 1
-	! LC_ALL=C grep -Evq "$PRICE_LINE" "$1"
-}
-price_rev() { sed -n 's/^	rev = "\([A-Za-z0-9_.-]*\)",$/\1/p' "$1" 2>/dev/null | head -1; }
-
-install_prices() {  # install_prices <file> <from>
-	local src="$1" dest="$PRICE_DIR/Prices.lua" tmp
-	[ -f "$PRICE_DIR/ForeverScribe_Prices.toc" ] || return 1   # 0.6 not installed (yet)
-	cmp -s "$src" "$dest" && return 0
-	valid_prices "$src" || { log "prices from $2 ignored: not a ForeverScribe price file"; return 1; }
-	tmp="$PRICE_DIR/.Prices.lua.tmp.$$"
-	cp "$src" "$tmp" && mv -f "$tmp" "$dest" || { rm -f "$tmp"; log "could not write $dest"; return 1; }
-	log "prices $(price_rev "$dest") from $2 written ($(wc -c < "$dest" | tr -d ' ') bytes): they load at your next login or /reload"
-}
-
-fetch_prices() {  # http: signed ask; 200 = new file, 304 = unchanged, 204 = none written yet
-	local ts sig code body out
-	body="$(mktemp "${TMPDIR:-/tmp}/fs-prices-req.XXXXXX")"; out="$(mktemp "${TMPDIR:-/tmp}/fs-prices.XXXXXX")"
-	printf 'prices' > "$body"
-	ts=$(date +%s)
-	sig=$(sign "$ts" "/v1/prices" "$body") || { rm -f "$body" "$out"; return 0; }
-	code=$(curl -sS -o "$out" -w '%{http_code}' --connect-timeout 4 --max-time 60 -H "X-FS-Key: $KEY_ID" -H "X-FS-Time: $ts" \
-		-H "X-FS-Sig: $sig" -H "X-FS-Have: $(price_rev "$PRICE_DIR/Prices.lua")" --data-binary @"$body" "$PUSH_URL/v1/prices" 2>/dev/null)
-	case "$code" in
-		200) install_prices "$out" "receiver" ;;
-		403) log "receiver refused the price fetch (403): re-pair with: foreverscribe pair" ;;
-	esac
-	rm -f "$body" "$out"
-}
-
-prices_pickup() {
-	[ -f "$PRICE_DIR/ForeverScribe_Prices.toc" ] || return 0
-	if [ -n "$FOLDER_DEST" ] && [ -f "$FOLDER_DEST/_prices/Prices.lua" ]; then
-		install_prices "$FOLDER_DEST/_prices/Prices.lua" "synced folder" || true
-	fi
-	if [ -n "$PUSH_URL" ] && [ "${LEGACY_UNSIGNED:-0}" != "1" ] && [ -f "$KEY_FILE" ]; then
-		local last now; now=$(date +%s); last=$(cat "$PRICE_STAMP" 2>/dev/null || echo 0)
-		case "$last" in ''|*[!0-9]*) last=0 ;; esac
-		[ -f "$PRICE_DIR/Prices.lua" ] && [ -n "$(price_rev "$PRICE_DIR/Prices.lua")" ] && [ $((now - last)) -lt "$PRICE_EVERY" ] && return 0
-		printf '%s' "$now" > "$PRICE_STAMP"
-		fetch_prices
-	fi
-}
-
 # troubleshooting / tests: encrypt or decrypt one file with this install's relay key, then exit
 case "${1:-}" in
 	--relay-seal) relay_keys && relay_seal "$2" "$3" "$4" && relay_bid "$2"; exit $? ;;
@@ -391,7 +333,6 @@ shopt -s nullglob
 copied=0
 [ -z "$PUSH_URL" ] && [ -z "$FOLDER_DEST" ] && [ -z "$RELAY_URL" ] && { [ "${1:-}" = "-v" ] && log "no transport configured (local mode): nothing to do"; exit 0; }
 route_pickup
-prices_pickup
 [ -n "$RELAY_URL" ] && [ -d "$ADDONS" ] && relay_pickup
 
 # 1) retry anything still in the spool whose source hasn't changed since (changed files are re-shipped below)

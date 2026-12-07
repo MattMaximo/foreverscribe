@@ -1,6 +1,7 @@
-"""v0.8: craft cost & profit. The companion's precompute (recipe -> materials -> cost, sells for, profit), the vendor-
-cheaper choice, the AH cut, the price-file rows the profession window reads (and the addon reading them), the
-store migration, `craft --profit` and its MCP tool. Everything offline on synthetic data."""
+"""Craft cost & profit for the agent (`craft --profit`, 0.8; 0.11: the whole-market snapshot lives in ah.py and the
+price file into the game is gone): recipe -> materials -> cost, sells for, profit, the vendor-cheaper choice, the AH
+cut, the shipped vendor list (and its copy in the addon), the store migration, `craft --profit` and its MCP tool.
+Everything offline on synthetic data."""
 
 import io
 import json
@@ -18,7 +19,7 @@ import fsenv  # noqa: E402
 
 ROOT = fsenv.ROOT
 sys.path.insert(0, ROOT)
-from foreverscribe import crafting as K, mcp_server, prices as P, store  # noqa: E402
+from foreverscribe import ah, crafting as K, mcp_server, store  # noqa: E402
 
 LUA = fsenv.find_lua()
 CK = "Forever-Test:Pixelpop"
@@ -141,58 +142,96 @@ class Precompute(Sandbox):
         self.assertEqual(d["items"]["2321"][0], 100, "Fine Thread 1s")
 
 
-class PriceFile(Sandbox):
-    def snap(self):
-        return {"market": "forever.pvp.alliance.us", "label": "PvP Alliance US", "capturedAt": "2026-11-16T22:21:42.000Z",
-                "items": ITEMS}
-
-    def test_rows_written_and_valid_and_small(self):
-        vendor, crafts, cut = K.price_file_rows(self.con, ITEMS)
-        self.assertEqual(cut, 0.05)
-        self.assertEqual(crafts[3915], "4344,1,72,100;2996:1,2320:1")
-        self.assertEqual(crafts[253886], "253885,1,676,;2996:8,2321:2", "bind on pickup: no sells-for")
-        self.assertEqual(crafts[253952], "253951,1,,;2996:2,99999:1", "unpriced material: no cost")
-        self.assertEqual(crafts[9999], "6888,5,159,250;6889:1")
-        self.assertEqual(set(vendor), {2320, 2321, 2678, 2605, 4340}, "only materials a known recipe uses")
-        text, st = P.render_lua(self.snap(), "forever.pvp.alliance.us", {}, 1794856945, vendor=vendor, crafts=crafts, cut=cut)
-        self.assertTrue(P.valid(text))
-        self.assertIn('\t\t[2320] = "15,12,400,15,15,,10",', text, "vendor price is the 7th field")
-        self.assertIn('\t\t[2678] = ",,,,,,2",', text, "vendor-only material gets a row")
-        self.assertIn('\t\t[100003915] = "4344,1,72,100;2996:1,2320:1",', text)
-        self.assertIn('\t\t[100000000] = "500",', text, "AH cut in basis points")
-        self.assertEqual(st["crafts"], 6)
-        base, _ = P.render_lua(self.snap(), "forever.pvp.alliance.us", {}, 1794856945)
-        self.assertLess(len(text) - len(base), 600, "6 recipes cost a few hundred bytes")
-
-    def test_sync_agents_accept_the_new_rows(self):
-        vendor, crafts, cut = K.price_file_rows(self.con, ITEMS)
-        text, _ = P.render_lua(self.snap(), "forever.pvp.alliance.us", {}, 1794856945, vendor=vendor, crafts=crafts, cut=cut)
-        with open(os.path.join(ROOT, "installers", "macos", "foreverscribe-sync.sh"), encoding="utf-8") as f:
-            sh = f.read()
+class VendorList(unittest.TestCase):
+    def test_addon_vendor_table_matches_the_json(self):
+        """addon/ForeverScribe/VendorPrices.lua (the profession window's vendor prices, 0.11) is generated from
+        data/vendor-prices.json by tools/build_vendor_prices.py --lua: the two must agree."""
         import re
-        rule = re.search(r"^PRICE_LINE='(.*)'$", sh, re.M).group(1).replace("@", "\t")
-        for line in text.splitlines():
-            self.assertRegex(line, rule)
+        with open(K.VENDOR_FILE, encoding="utf-8") as f:
+            want = {int(k): int(v[0]) for k, v in json.load(f)["items"].items()}
+        with open(os.path.join(ROOT, "addon", "ForeverScribe", "VendorPrices.lua"), encoding="utf-8") as f:
+            lua = f.read()
+        got = {int(a): int(b) for a, b in re.findall(r"^\t\[(\d+)\] = (\d+),", lua, re.M)}
+        self.assertEqual(got, want, "run: python3 tools/build_vendor_prices.py --lua")
+        self.assertIn("ForeverScribe.VendorPrices = {", lua)
+        with open(os.path.join(ROOT, "addon", "ForeverScribe", "ForeverScribe.toc"), encoding="utf-8") as f:
+            toc = f.read()
+        self.assertLess(toc.index("VendorPrices.lua"), toc.index("Craft.lua"), "loaded before Craft.lua")
 
-    def test_addon_shows_the_precomputed_numbers(self):
-        if not LUA:
-            self.skipTest("no Lua 5.1 (tools/get_lua.sh)")
-        vendor, crafts, cut = K.price_file_rows(self.con, ITEMS)
-        text, _ = P.render_lua(self.snap(), "forever.pvp.alliance.us", {}, 1794856945, vendor=vendor, crafts=crafts, cut=cut)
-        path = os.path.join(self.t, "Prices.lua")
+
+def fake_pages(rows, captured="2026-11-16T22:21:42.000Z", calls=None):
+    def page(market, n):
+        if calls is not None:
+            calls.append(n)
+        per = 2
+        chunk = rows[(n - 1) * per:n * per]
+        return {"capturedAt": captured, "label": "PvP Alliance US", "pages": max(1, -(-len(rows) // per)), "rows": chunk}
+    return page
+
+
+class MarketSnapshot(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="fs-ah-", dir=os.environ.get("TMPDIR"))
+        os.environ["FOREVERSCRIBE_PRICE_DIR"] = self.t
+        self.saved = dict(ah.FETCH), ah.PAGE_PAUSE
+        ah.PAGE_PAUSE = 0
+
+    def tearDown(self):
+        os.environ.pop("FOREVERSCRIBE_PRICE_DIR", None)
+        ah.FETCH.clear(); ah.FETCH.update(self.saved[0]); ah.PAGE_PAUSE = self.saved[1]
+        shutil.rmtree(self.t, ignore_errors=True)
+
+    def cfg(self, enabled=True):
+        class Cfg:
+            data_dir = self.t
+
+            def section(self, name):
+                return {"enabled": enabled, "wowgg_key": "test-key", "market": "forever.pvp.alliance.us"} if name == "ah" else {}
+
+            def path(self, *p):
+                return os.path.join(self.data_dir, *p)
+        return Cfg()
+
+    def test_fetch_cache_and_rescan_only_when_the_scan_changed(self):
+        rows = [{"itemId": 2996, "median": 62, "minBuyout": 55, "quantity": 900, "median7d": 60, "median30d": 61},
+                {"itemId": 4344, "median": 100, "minBuyout": 95, "quantity": 10, "other": {"median": 120}},
+                {"itemId": 10302, "median": 12500, "itemClass": "Recipe"}]
+        calls = []
+        ah.FETCH["page"] = fake_pages(rows, calls=calls)
+        snap = ah.market_snapshot(self.cfg())
+        self.assertEqual(snap["items"]["2996"], [62, 55, 900, 60, 61, None, 0])
+        self.assertEqual(snap["items"]["4344"][5], 120)
+        self.assertEqual(snap["items"]["10302"][6], 1)
+        self.assertEqual(calls, [1, 2])
+        ah.market_snapshot(self.cfg())
+        self.assertEqual(calls, [1, 2], "younger than 30 min: from disk")
+        ah.market_snapshot(self.cfg(), max_age=0)
+        self.assertEqual(calls, [1, 2, 1], "scan unchanged: one page only")
+        ah.FETCH["page"] = fake_pages(rows, captured="2026-11-17T00:00:00.000Z", calls=calls)
+        self.assertEqual(ah.market_snapshot(self.cfg(), max_age=0)["capturedAt"], "2026-11-17T00:00:00.000Z")
+        self.assertEqual(calls, [1, 2, 1, 1, 2], "new scan: whole market")
+
+    def test_off_by_default(self):
+        with self.assertRaises(ah.Disabled):
+            ah.market_snapshot(self.cfg(enabled=False))
+        self.assertIsNone(K.market_snapshot(self.cfg(enabled=False)))
+
+    def test_offline_falls_back_to_the_last_snapshot(self):
+        ah.FETCH["page"] = fake_pages([{"itemId": 2996, "median": 62}])
+        ah.market_snapshot(self.cfg())
+        path = ah.snapshot_path(self.cfg(), "forever.pvp.alliance.us")
+        with open(path) as f:
+            d = json.load(f)
+        d["fetchedAt"] = 0  # stale: the next call asks wow.gg
         with open(path, "w") as f:
-            f.write(text)
-        r = subprocess.run([LUA, os.path.join(ROOT, "tests", "lua", "prices_e2e.lua"), path, "r7892", "r253886"],
-                           capture_output=True, text=True, cwd=ROOT)
-        out = json.loads(r.stdout.strip().splitlines()[-1])
-        self.assertTrue(out["loaded"], out)
-        e = K.evaluate(6385, 1, [(2997, 4), (2605, 2), (4340, 1), (2321, 1)], ITEMS, VENDOR)
-        shirt = out["lines"]["r7892"]
-        self.assertEqual(shirt, ["Cost to craft: %s" % K.money(e["cost"]), "Sells for: 74s 90c",
-                                 "Profit: +%s · after 5%% AH cut" % K.money(e["profit"])])
-        sash = out["lines"]["r253886"]
-        self.assertEqual(sash, ["Cost to craft: 6s 76c"])
-        self.assertEqual(out["errors"], 0)
+            json.dump(d, f)
+
+        def down(market, n):
+            raise OSError("network down")
+        ah.FETCH["page"] = down
+        snap = K.market_snapshot(self.cfg())
+        self.assertIsNotNone(snap)
+        self.assertIn("2996", snap["items"])
 
 
 class Report(Sandbox):

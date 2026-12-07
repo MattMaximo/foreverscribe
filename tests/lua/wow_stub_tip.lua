@@ -1,4 +1,5 @@
--- v0.6 additions to the simulated client: item tooltips. Shapes from Forever's UI source:
+-- v0.6 additions to the simulated client: item tooltips (GameTooltip / ItemRefTooltip; 0.11 keeps them for the
+-- options and minimap tooltips, and to prove ForeverScribe adds nothing to item tooltips any more). Shapes from Forever's UI source:
 --   TooltipDataProcessor.AddTooltipPostCall (Blizzard_SharedXMLGame/Tooltip/TooltipDataHandler.lua:199),
 --   Enum.TooltipDataType.Item = 0, Enum.TooltipDataLineType.ItemBinding = 20, TooltipDataItemBinding.Soulbound = 3
 --   (Blizzard_APIDocumentationGenerated/TooltipInfoSharedDocumentation.lua), GameTooltipDataMixin:RefreshData
@@ -48,7 +49,6 @@ function W.Reset()
 	W.refreshes = 0
 	W.combat = false
 	W.tipAPI = "dataprocessor" -- or "script" (no TooltipDataProcessor: OnTooltipSetItem fallback)
-	ForeverScribe_PriceData = nil
 	W.items[4305] = { name = "Bolt of Silk Cloth", quality = 1, stack = 20, sell = 600, class = 7 }
 	W.items[4306] = { name = "Silk Cloth", quality = 1, stack = 20, sell = 150, class = 7 }
 	W.items[4291] = { name = "Silken Thread", quality = 1, stack = 20, sell = 125, class = 7 }
@@ -143,24 +143,4 @@ function W.TipText(tt)
 end
 
 -- A price file in ForeverScribe_PriceData (what Prices.lua sets at load) and 12 Bolts of Silk Cloth in the bags.
-function W.Prices(over)
-	W.bags[0][5] = { itemID = 4305, count = 12 }
-	local d = {
-		v = 1, rev = "1763249160-abcd1234", market = "forever.pvp.alliance.us", label = "PvP Alliance", other = "Horde",
-		source = "AHledger via wow.gg", captured = 1763250000 - 14 * 60, written = 1763250000, items = 6,
-		d = {
-			[4305] = "868,849,585,879,932,830", -- median 8s68, min 8s49, 585 listed, 7d 8s79, 30d 9s32, Horde 8s30
-			[4306] = "200,150,1200,210,190",
-			[4291] = "50,45,300,55,60",
-			[10302] = "12500,11000,3,12000,11800",
-			[10303] = "21000,19000,4,20000,18000,22000",
-			[5000] = "9800,9000,2,9500,7746",
-		},
-		p = { [10302] = "10303;4305:3,4291:2,99999:1" },
-	}
-	for k, v in pairs(over or {}) do d[k] = v end
-	ForeverScribe_PriceData = d
-	return d
-end
-
 return W

@@ -10,7 +10,12 @@ same names as `foreverscribe <command>`.
    (auction sales/expiries/outbids/wins, new mail, level-ups, rare drops, deaths). If it says STALE, say so and
    suggest `/reload` in game (WoW only saves on /reload, logout or quit).
 2. Call one focused tool for the question:
-   - gear / "is this an upgrade": `equipment`, `compare`, `gear`, `rate`
+   - gear / "is this an upgrade": `equipment` (also durability and equipped bags), `compare`, `gear`, `rate`
+   - "my stats" / "why am I missing": `stats` (the full character sheet: attack power and armor parts, weapon
+     damage/speed, crit/hit/haste, ratings, defense/dodge/parry/block, spell power per school, regen, run speed)
+   - "what's on me", "why am I slow", "is my buff up": `buffs` (buffs and debuffs with stacks and time left; the time
+     is worked out from the last save, so for anything under a minute or two suggest `/reload` for a fresh read)
+   - hunter/warlock pet: `pet` (level, xp, happiness, loyalty, training points, what it eats)
    - vendors / "should I buy": `vendor <npc>` (lists they opened: exact prices, currencies, "already known") and
      `wowhead` with `vendor <npcID>` (judged for their spec, gear and recipes)
    - crafting: `professions` (recipes=true), `craft`
@@ -45,7 +50,8 @@ step; don't contradict the guide without saying why.
 Call `craft_profit` (optionally with a profession): their known recipes ranked by profit after the AH cut, each with
 its skill-up colour (orange/yellow/green raise the skill, gray doesn't). Answer with the top few as "name: cost →
 sells for = profit". Recipes it lists under "Can't price" have no profit number (bind on pickup, no listings, a
-material with no price): say why, never estimate one. In game the profession window shows the same numbers.
+material with no price): say why, never estimate one. In game the profession window shows its own numbers from the
+Goonberg Terminal addon (if they use it), so the two can differ a little; say which one you are quoting.
 
 ## Routes
 

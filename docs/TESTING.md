@@ -7,7 +7,7 @@ About 15 minutes. You need WoW: Forever and an AI agent (Claude Desktop/Code, Co
    Pick a mode when it asks: same computer (simplest), synced folder, direct push, or a relay (computers on different
    networks; your agent will ask for the relay URL and invite code).
 2. Fully quit and relaunch WoW. At character select → AddOns, tick **ForeverScribe** (scroll icon; its dropdown holds
-   "ForeverScribe · AH prices" and "ForeverScribe · Agent waypoints 1–3 of 3", leave those ticked).
+   "ForeverScribe · Agent waypoints 1–3 of 3", leave those ticked).
 3. Log in, type `/scribe status` (should show the version and `errors 0`), then `/reload`.
 
 ## In-game checks (do any you can, `/reload` at the end)
@@ -33,16 +33,22 @@ About 15 minutes. You need WoW: Forever and an AI agent (Claude Desktop/Code, Co
       `/reload`, turn it back on: everything should still arrive.
 
 - [ ] 0.10 options: Esc → Options → AddOns → ForeverScribe opens a page (also `/scribe` alone, and the minimap
-      button). Untick "AH prices in tooltips": hovering an item shows no prices; tick it and "Only with Shift":
-      prices only with Shift. Untick "Craft profit": the profession window shows none. `/scribe tooltip on` while
-      the page is open flips its box back. One status line: "v0.10.1 · saved … · prices … old". "Save (/reload)"
-      does a /reload. No label ends in "…".
+      button). Untick "Craft profit": the profession window shows none; `/scribe craftprices on` while the page is
+      open flips its box back. One status line: "v0.11.0 · saved …". "Save (/reload)" does a /reload. No label ends
+      in "…".
 - [ ] 0.10.1 minimap button: a round scroll button on the minimap edge. Hover shows the status line, click opens
       the options, drag moves it around the edge (stays there after /reload). "Minimap button" in the options or
       `/scribe minimap` hides it.
-- [ ] 0.10 addon list: ForeverScribe shows a scroll icon (no "?"), its dropdown lists "AH prices" and
-      "Agent waypoints 1/2/3 of 3".
-- [ ] 0.10.1 reinstall keeps prices: re-run the installer, restart WoW, hover an item: prices are there at once.
+- [ ] 0.10 addon list: ForeverScribe shows a scroll icon (no "?"), its dropdown lists "Agent waypoints 1/2/3 of 3"
+      (0.11: no "AH prices" entry any more).
+- [ ] 0.11 Goonberg craft profit: with Goonberg Terminal enabled, open a profession, select a recipe whose
+      materials are on the AH: Cost to craft / Sells for / Profit appear under Reagents and match Goonberg's tooltip
+      prices (vendor materials at the vendor price). `/scribe craftdebug` lists each material's price. Disable
+      Goonberg, restart: no numbers, no message.
+- [ ] 0.11 tooltips: hovering an item shows no ForeverScribe lines (only Goonberg's).
+- [ ] 0.11 capture: `/reload`, then ask your agent "what buffs and debuffs do I have?", "show my full character
+      sheet" and (hunter/warlock) "how is my pet?": the answers match the game. `foreverscribe equipment` lists your
+      bags.
 
 ## Ask your agent
 - "What level am I, where am I, and how fresh is your data?"

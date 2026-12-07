@@ -9,7 +9,7 @@ ForeverScribe game-side installer for Windows (the PC that plays WoW: Forever).
 Options: -WowDir DIR   -Remind MINUTES   -Extra "ForeverForge*.lua","Polestar.lua"   -DryRun   -Uninstall
          -Live (also the optional ForeverScribe_Live pixel strip; -NoLive removes it)
 Run from PowerShell:  powershell -ExecutionPolicy Bypass -File .\install.ps1 -Pair fs1.xxxx
-Touches only: Interface\AddOns\ForeverScribe(_Prices, _Route01-03, _Live with -Live), %LOCALAPPDATA%\ForeverScribe\, the "ForeverScribe Sync"
+Touches only: Interface\AddOns\ForeverScribe(_Route01-03, _Live with -Live; removes the retired _Prices), %LOCALAPPDATA%\ForeverScribe\, the "ForeverScribe Sync"
 scheduled task (at logon, your user, no admin). Undo with -Uninstall.
 #>
 param(
@@ -25,9 +25,10 @@ $Kit = if (Test-Path (Join-Path $Here "addon")) { $Here } else { (Resolve-Path (
 $Support = Join-Path $env:LOCALAPPDATA "ForeverScribe"
 $TaskName = "ForeverScribe Sync"
 $Manifest = Join-Path $Support "install-manifest.json"
-$AddonDirs = @("ForeverScribe", "ForeverScribe_Prices") + (1..3 | ForEach-Object { "ForeverScribe_Route{0:D2}" -f $_ })
-# folders older kits installed that 0.10 no longer uses (removed again only when this installer put them there)
-$Retired = @(4..10 | ForEach-Object { "ForeverScribe_Route{0:D2}" -f $_ })
+$AddonDirs = @("ForeverScribe") + (1..3 | ForEach-Object { "ForeverScribe_Route{0:D2}" -f $_ })
+# folders older kits installed that this version no longer uses (removed again only when this installer put them
+# there; ForeverScribe_Prices, the AH price file retired in 0.11, also when its TOC shows it is ours)
+$Retired = @("ForeverScribe_Prices") + (4..10 | ForEach-Object { "ForeverScribe_Route{0:D2}" -f $_ })
 $AllDirs = $AddonDirs + $Retired + @("ForeverScribe_Live")
 
 function Say([string]$m) { Write-Host $m }
@@ -104,7 +105,7 @@ if (-not $AddonOnly -and -not $pushUrl -and -not $relayUrl -and -not $Folder) {
 if (Get-Process -Name "Wow*" -ErrorAction SilentlyContinue) { Say "Note: WoW is running. Fully quit and restart it to load new addons." }
 
 $ts = Get-Date -Format "yyyyMMdd-HHmmss"
-$man = [ordered]@{ installedAt = $ts; wowDir = $wow; version = "0.10.1"; live = $WantLive }
+$man = [ordered]@{ installedAt = $ts; wowDir = $wow; version = "0.11.0"; live = $WantLive }
 if ($prevMan) {
     foreach ($p in $prevMan.PSObject.Properties) { if ($p.Name -like "backup_*") { $man[$p.Name] = $p.Value } }
 }
@@ -117,16 +118,6 @@ if ($Pair -and (Test-Path (Join-Path $Support "pushed"))) {
 }
 
 Say "1) Addon -> $addons"
-# Prices your agent already delivered stay in place (the kit's Prices.lua is empty). Only a file that looks like ours.
-$keptPrices = $null
-$oldPrices = Join-Path $addons "ForeverScribe_Prices\Prices.lua"
-if (Test-Path $oldPrices) {
-    $head = Get-Content $oldPrices -TotalCount 4 -ErrorAction SilentlyContinue
-    if ($head -and ($head[0] -like "-- ForeverScribe prices*") -and ($head -contains "ForeverScribe_PriceData = {")) {
-        $keptPrices = Join-Path $Support ".Prices.lua.keep"
-        Do-It "keep the delivered prices" { New-Item -ItemType Directory -Force -Path $Support | Out-Null; Copy-Item $oldPrices $keptPrices -Force }
-    }
-}
 foreach ($d in $AddonDirs) {
     $target = Join-Path $addons $d
     if (Test-Path $target) {
@@ -139,18 +130,21 @@ foreach ($d in $AddonDirs) {
     }
     $src = Src-Of $d
     Do-It "copy addon\$d -> $target" { Copy-Item $src $target -Recurse -Force; New-Item -ItemType File -Force -Path (Join-Path $Support "installed-$d") | Out-Null }
-    if ($d -eq "ForeverScribe_Prices" -and $keptPrices) {
-        Do-It "restore the delivered prices" { Move-Item $keptPrices (Join-Path $target "Prices.lua") -Force }
-        Say "   kept the AH prices already delivered"
-    }
 }
 foreach ($d in $Retired) {
     $marker = Join-Path $Support "installed-$d"
-    if (Test-Path $marker) {
-        $target = Join-Path $addons $d
+    $target = Join-Path $addons $d
+    $toc = Join-Path $target "$d.toc"
+    $ours = (Test-Path $marker) -or ($d -eq "ForeverScribe_Prices" -and (Test-Path $toc) -and
+        (Select-String -Path $toc -Pattern 'Title: ForeverScribe' -SimpleMatch -Quiet))
+    if ($ours) {
         if (Test-Path $target) { Do-It "remove $target (not used by this version)" { Remove-Item $target -Recurse -Force }; Say "   removed $d (not used by this version)" }
-        Do-It "forget $d" { Remove-Item $marker -Force }
+        if (Test-Path $marker) { Do-It "forget $d" { Remove-Item $marker -Force } }
     }
+}
+foreach ($f in @("prices-checked", ".Prices.lua.keep")) {  # 0.11: no price file any more
+    $p = Join-Path $Support $f
+    if (Test-Path $p) { Do-It "remove $p" { Remove-Item $p -Force } }
 }
 if ($Remind -ge 0) {
     Say "   save reminder: $(if ($Remind -eq 0) { 'off' } else { "every $Remind min without a /reload" })"
@@ -235,5 +229,5 @@ Say ""
 Say "Done. Next: fully quit and restart WoW, check 'ForeverScribe' is enabled at character select,"
 Say "log in, /scribe status, then /reload. Your agent sees it within a minute ('foreverscribe summary')."
 Say "Routes: when your agent writes one, press /fs go (bind it under Keybindings > AddOns > ForeverScribe)."
-Say "AH prices: if your agent has them on, item tooltips show them after the next login or /reload (/scribe tooltip)."
+Say "Craft profit in the profession window uses the Goonberg Terminal addon's prices when it is installed."
 Say "Undo everything with: powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall"

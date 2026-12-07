@@ -4,7 +4,7 @@ encrypted end to end (relaycrypto.py), so the relay only ever holds ciphertext.
 
   foreverscribe relay pair [--relay URL] [--secret S] [--name N]   new channel + the fs2 code for the game computer
   foreverscribe relay pair --show                                   print the current code again
-  foreverscribe relay sync [--once] [-v]                            fetch game saves, ingest, send route/prices back
+  foreverscribe relay sync [--once] [-v]                            fetch game saves, ingest, send the route back
   foreverscribe relay status [--json]                               relay health, last contact, pending files
   foreverscribe relay unpair                                        delete the channel on the relay (revokes both sides)
   foreverscribe relay launchagent [--write]                         macOS LaunchAgent that keeps `relay sync` running
@@ -25,9 +25,9 @@ import urllib.request
 from . import __version__, config as C, relaycrypto as RC
 
 WAIT = 25
-STATUS_EVERY = 60  # also how soon a relay restart (empty disk) is noticed and route/prices re-sent
+STATUS_EVERY = 60  # also how soon a relay restart (empty disk) is noticed and the route re-sent
 ACTIVE_SECONDS = 15 * 60
-DOWN = {"route": "route", "prices": "prices"}
+DOWN = {"route": "route"}
 
 
 def log(msg):
@@ -239,8 +239,8 @@ def receive(cfg, p, st, name, verbose=False):
 
 # ---------------------------------------------------------------- send (agent -> game)
 def _down_sources(cfg):
-    from . import prices, routes
-    return {"route": os.path.join(routes.route_dir(cfg), "Route.lua"), "prices": prices.receiver_copy(cfg)}
+    from . import routes
+    return {"route": os.path.join(routes.route_dir(cfg), "Route.lua")}
 
 
 def _rev(path):
@@ -254,7 +254,7 @@ def _rev(path):
 
 
 def push_down(cfg, p=None, st=None, force=False):
-    """Upload the route and price files when their rev changed since the last upload. Returns what was sent."""
+    """Upload the route file when its rev changed since the last upload. Returns what was sent."""
     p = p or pairing(cfg)
     if not p:
         return []
@@ -280,10 +280,11 @@ def push_down(cfg, p=None, st=None, force=False):
 
 
 def _pickups(cfg, p, st, status):
-    """Record when the game computer fetched the current route / prices (for `route status` and `prices status`)."""
-    from . import prices, routes
+    """Record when the game computer fetched the current route (for `route status`)."""
+    from . import routes
     files = status.get("files") or {}
-    for logical, d in (("route", routes.route_dir(cfg)), ("prices", prices.price_dir(cfg))):
+    st["sent"].pop("prices", None)  # 0.11: the AH price file is retired
+    for logical, d in (("route", routes.route_dir(cfg)),):
         f = files.get("down/" + RC.blob_id(p["key"], logical))
         if f is None and st["sent"].get(logical):
             st["sent"].pop(logical, None)  # expired or the relay was redeployed: send it again
@@ -313,12 +314,6 @@ def sync_once(cfg, p, st, wait=0, verbose=False):
         except (TypeError, ValueError):
             pass
     st["peer_seen"] = ev.get("peer_seen")
-    if ev.get("peer_seen") and time.time() - ev["peer_seen"] < ACTIVE_SECONDS:
-        try:
-            from . import prices
-            prices.refresh_async(cfg, log=log)  # prices stay fresh while the game computer is around
-        except Exception as e:
-            log("prices: refresh not started: %s" % e)
     push_down(cfg, p, st)
     save_state(cfg, st)
     return got

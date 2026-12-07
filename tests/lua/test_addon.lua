@@ -695,7 +695,7 @@ test("v3 reminder default comes from the installer's Defaults.lua", function()
 end)
 
 test("v3 addon source never calls ReloadUI, protected AH or buy/sell functions", function()
-	for _, f in ipairs({ "Util.lua", "Defaults.lua", "Collect.lua", "Core.lua", "Waypoint.lua", "Npcs.lua", "Route.lua", "Tooltip.lua", "Craft.lua" }) do
+	for _, f in ipairs({ "Util.lua", "Defaults.lua", "Collect.lua", "Core.lua", "Waypoint.lua", "Npcs.lua", "Route.lua", "VendorPrices.lua", "Craft.lua" }) do
 		local fh = assert(io.open(ROOT .. "addon/ForeverScribe/" .. f)); local src = fh:read("*a"); fh:close()
 		src = src:gsub("%-%-[^\n]*", "") -- comments may mention them
 		for _, bad in ipairs({ "ReloadUI", "QueryOwnedAuctions", "PostItem", "PostCommodity", "PlaceBid", "BuyMerchantItem",
@@ -1147,156 +1147,28 @@ end)
 
 
 ---------------------------------------------------------------------------
--- v0.6 AH price tooltip (tests/lua/wow_stub_tip.lua simulates the item tooltip)
+-- 0.11: no AH block in item tooltips any more (Goonberg Terminal shows AH prices); the price child addon is gone
 ---------------------------------------------------------------------------
 local function FS() return ForeverScribe end
-local function tip(iid, opts) W.Hover(iid, opts); return W.TipText(opts and opts.tip) end
 local function has(lines, s) for _, l in ipairs(lines) do if l == s then return true end end return false end
 local function show(lines) return "\n  " .. table.concat(lines, "\n  ") end
-local function withRecipes()
-	C().recipes = { Tailoring = { count = 3, scannedAt = W.time, recipes = {
-		[1] = { name = "Silky Gown", reagents = { { itemID = 4305, qty = 12 } } },
-		[2] = { name = "Silky Leggings", reagents = { { itemID = 4305, qty = 14 }, { itemID = 4291, qty = 2 } } },
-		[3] = { name = "Azure Silk Hood", reagents = { { itemID = 4305, qty = 2 } } } } } }
-end
 
-test("v6 tooltip default: header with market + age, typical price, stack worth, shift hint; nothing else", function()
-	W.Prices(); W.Boot()
-	eq(FS().Tooltip.hooked, "TooltipDataProcessor")
-	local l = tip(4305)
-	local want = { "Auction House | PvP Alliance · 14m ago", "Typical price | 8s 68c", "Your 12 are worth | 1g 4s 16c", "Hold Shift for details" }
-	eq(#l, #want, show(l))
-	for i, w in ipairs(want) do eq(l[i], w, show(l)) end
-	eq(FS().errors or 0, 0, tostring(FS().lastError))
-end)
-
-test("v6 tooltip with Shift: listings, 7/30-day with trend, other faction, sell-or-vendor, used in", function()
-	W.Prices(); W.Boot(); withRecipes(); W.shift = true
-	local l = tip(4305)
-	for _, w in ipairs({ "Typical price | 8s 68c", "Your 12 are worth | 1g 4s 16c", "Cheapest listing | 8s 49c", "Listed right now | 585",
-		"7-day typical | 8s 79c", "30-day typical | 9s 32c  ▼ 7%", "Horde side | 8s 30c", "Sell here or vendor? | AH +45% vs vendor",
-		"Used in | Azure Silk Hood (2) · Silky Gown (12) · …" }) do
-		truthy(has(l, w), "missing '" .. w .. "'" .. show(l))
-	end
-	truthy(not has(l, "Hold Shift for details"), show(l))
-	-- rising price: green up arrow; a single owned item reads "Yours is worth"
-	W.bags[0][6] = { itemID = 5000, count = 1 }
-	l = tip(5000)
-	truthy(has(l, "30-day typical | 77s 46c  ▲ 27%"), show(l)); truthy(has(l, "Yours is worth | 98s"), show(l))
-	eq(FS().errors or 0, 0, tostring(FS().lastError))
-end)
-
-test("v6 tooltip never shows a vendor price line, known/unknown recipe or an upgrade verdict", function()
-	W.Prices(); W.Boot(); withRecipes()
-	for _, shift in ipairs({ false, true }) do
-		W.shift = shift
-		for _, iid in ipairs({ 4305, 10302, 10303, 5000 }) do
-			for _, line in ipairs(tip(iid)) do
-				local low = line:lower()
-				truthy(not low:find("vendor price", 1, true) and not low:find("sell price", 1, true) and not low:find("sells to vendor", 1, true), line)
-				truthy(not low:find("known", 1, true) and not low:find("upgrade", 1, true) and not low:find("for you", 1, true), line)
-			end
-		end
-	end
-end)
-
-test("v6 tooltip on a pattern: typical, crafted item sells for, materials cost", function()
-	W.Prices(); W.Boot()
-	local l = tip(10302)
-	local want = { "Auction House | PvP Alliance · 14m ago", "Typical price | 1g 25s", "Crafted item sells for | 2g 10s",
-		"Materials cost | 27s 4c + 1 not on AH", "Hold Shift for trend & supply" }
-	eq(#l, #want, show(l))
-	for i, w in ipairs(want) do eq(l[i], w, show(l)) end
-	W.shift = true
-	l = tip(10302)
-	truthy(has(l, "Listed right now | 3"), show(l)); truthy(has(l, "30-day typical | 1g 18s  ▲ 6%"), show(l))
-	truthy(not has(l, "Hold Shift for trend & supply"), show(l))
-end)
-
-test("v6 tooltip on soulbound / quest items and items without data: a dash and the reason", function()
-	W.Prices(); W.Boot()
-	local l = tip(2804, { soulbound = true })
-	eq(#l, 3, show(l)); eq(l[1], "Auction House | PvP Alliance"); eq(l[2], "Typical price | —"); eq(l[3], "Soulbound · can't be listed")
-	l = tip(7000)
-	eq(l[2], "Typical price | —", show(l)); eq(l[3], "Quest item · can't be listed")
-	W.items[5001] = { name = "Unlisted Thing", quality = 1, sell = 10 }
-	l = tip(5001)
-	eq(#l, 3, show(l)); eq(l[1], "Auction House | PvP Alliance · 14m ago"); eq(l[2], "Typical price | —"); eq(l[3], "No recent listings")
-	eq(FS().errors or 0, 0, tostring(FS().lastError))
-end)
-
-test("v6 typical price uses the large font; the tooltip's fonts are restored when it clears", function()
-	W.Prices(); W.Boot()
-	tip(4305)
-	local n
-	for i, line in ipairs(GameTooltip.lines) do if line.left == "Typical price" then n = i end end
-	eq(_G["GameTooltipTextLeft" .. n].font, "GameTooltipHeaderText"); eq(_G["GameTooltipTextRight" .. n].font, "GameTooltipHeaderText")
-	eq(_G["GameTooltipTextLeft" .. (n + 1)].font, "GameTooltipText")
-	GameTooltip:ClearLines()
-	eq(_G["GameTooltipTextLeft" .. n].font, "GameTooltipText")
-end)
-
-test("v6 tooltip lines go in once per tooltip build; Shift re-asks only tooltips nobody refreshes", function()
-	W.Prices(); W.Boot()
-	tip(4305)
-	local n = GameTooltip:NumLines()
-	for _, pc in ipairs(W.postCalls) do pc[2](GameTooltip, { type = 0, id = 4305, lines = {} }) end
-	eq(GameTooltip:NumLines(), n, "second post-call in the same build adds nothing")
-	W.shift = true; W.Fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
-	eq(W.refreshes, 1); truthy(has(W.TipText(), "Cheapest listing | 8s 49c"))
-	W.shift = false; W.Fire("MODIFIER_STATE_CHANGED", "LSHIFT", 0)
-	eq(W.refreshes, 2); truthy(has(W.TipText(), "Hold Shift for details"))
-	-- a bag slot refreshes its own tooltip every 0.2 s: we leave it alone
-	tip(4305, { owner = { UpdateTooltip = function() end } })
-	W.shift = true; W.Fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
-	eq(W.refreshes, 2)
-	-- other keys and combat: never
-	W.Fire("MODIFIER_STATE_CHANGED", "LCTRL", 1); eq(W.refreshes, 2)
-	W.combat = true; tip(4305); W.shift = false; W.Fire("MODIFIER_STATE_CHANGED", "LSHIFT", 0); eq(W.refreshes, 2)
-	-- a hidden or cleared tooltip is never touched
-	W.combat = false; GameTooltip:Hide(); W.shift = true; W.Fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1); eq(W.refreshes, 2)
-end)
-
-test("v6 /scribe tooltip on|off|shift is saved and respected", function()
-	W.Prices(); W.Boot()
-	SlashCmdList.FOREVERSCRIBE("tooltip off")
-	eq(ForeverScribeDB.settings.tooltip, "off"); eq(#tip(4305), 0)
-	truthy(W.chat[#W.chat - 1]:find("AH price tooltip off", 1, true), W.chat[#W.chat - 1])
-	SlashCmdList.FOREVERSCRIBE("tooltip shift")
-	eq(#tip(4305), 0, "shift mode: nothing without Shift")
-	W.shift = true; truthy(has(tip(4305), "Cheapest listing | 8s 49c"))
-	SlashCmdList.FOREVERSCRIBE("tooltip on"); W.shift = false
-	truthy(has(tip(4305), "Hold Shift for details"))
-	SlashCmdList.FOREVERSCRIBE("tooltip")
-	truthy(W.chat[#W.chat]:find("PvP Alliance, 6 items, scan 14m ago", 1, true), W.chat[#W.chat])
-end)
-
-test("v6 price file loader: missing, wrong format, too big, bad rows are refused without errors", function()
+test("v11 item tooltips: ForeverScribe adds nothing (no post-call, no hooks), and no price file is read", function()
 	W.Boot()
-	eq(#tip(4305), 0, "no price file: tooltip untouched")
-	eq(FS().Tooltip.loadError, "no price file")
-	SlashCmdList.FOREVERSCRIBE("tooltip")
-	truthy(W.chat[#W.chat]:find("no prices loaded", 1, true), W.chat[#W.chat])
-	local T = FS().Tooltip
-	eq(T.Load({ v = 2, captured = 1, d = {} }), false); truthy(T.loadError:find("format 2", 1, true))
-	eq(T.Load({ v = 1, d = {} }), false); eq(T.loadError, "price file without a scan time")
-	eq(T.Load("x"), false); eq(T.loadError, "bad price file")
-	local big = { v = 1, captured = 1, d = {} }
-	for i = 1, T.MAX_ITEMS + 1 do big.d[i] = "1" end
-	eq(T.Load(big), false); truthy(T.loadError:find("too big", 1, true))
-	big.d[T.MAX_ITEMS + 1] = nil
-	eq(T.Load(big), true, tostring(T.loadError))
-	-- damaged rows are skipped, not fatal
-	eq(T.Load({ v = 1, captured = 1, d = { [1] = "", [2] = ",,,", [3] = string.rep("9", 200), [4] = "5" }, p = { [4] = "garbage" } }), true)
-	eq(T.Row(1), nil); eq(T.Row(2), nil); eq(T.Row(3), nil); eq(T.Row(4).median, 5); eq(T.Recipe(4), nil)
+	eq(FS().Tooltip, nil, "Tooltip.lua is gone")
+	eq(#W.postCalls, 0, "no TooltipDataProcessor post-call registered")
+	W.Hover(4305)
+	eq(#W.TipText(), 0, "item tooltip untouched: " .. table.concat(W.TipText(), " / "))
+	local toc = assert(io.open(ROOT .. "addon/ForeverScribe/ForeverScribe.toc")):read("*a")
+	truthy(not toc:find("Tooltip.lua", 1, true) and not toc:find("ForeverScribe_Prices", 1, true), toc)
+	eq(io.open(ROOT .. "addon/ForeverScribe_Prices/ForeverScribe_Prices.toc"), nil, "child addon removed")
+	for _, f in ipairs({ "Core.lua", "Craft.lua", "Options.lua", "Minimap.lua" }) do
+		local src = assert(io.open(ROOT .. "addon/ForeverScribe/" .. f)):read("*a")
+		truthy(not src:find("ForeverScribe_PriceData", 1, true) and not src:find("FS.Tooltip", 1, true), f)
+	end
+	ForeverScribe.Slash("tooltip off"); ForeverScribe.Slash("prices")
+	truthy(lastChat():find("craftprices on|off|debug", 1, true), "old commands just print the help: " .. lastChat())
 	eq(FS().errors or 0, 0, tostring(FS().lastError))
-end)
-
-test("v6 OnTooltipSetItem fallback when the client has no TooltipDataProcessor", function()
-	W.tipAPI = "script"; W.Prices(); W.Boot()
-	eq(FS().Tooltip.hooked, "OnTooltipSetItem")
-	truthy(has(tip(4305), "Typical price | 8s 68c"))
-	truthy(has(tip(4305, { tip = ItemRefTooltip }), "Typical price | 8s 68c"))
 end)
 
 -- v0.8: craft cost & profit in the profession window ------------------------------------------------------
@@ -1307,7 +1179,7 @@ end
 local function box() return ForeverScribeCraftNumbers end
 
 test("v8.2 selected recipe: cost, sells for, green profit with a small grey cut note, written into the detail pane", function()
-	W.CraftPrices(); W.Boot()
+	W.Goonberg(); W.Boot()
 	local l = openAt(7892) -- Stylish Green Shirt: precomputed cost 27s 30c, sells 74s 90c
 	local want = { "Cost to craft: 27s 30c", "Sells for: 74s 90c", "Profit: +43s 85c · after 5% AH cut" }
 	eq(#l, #want, show(l))
@@ -1328,7 +1200,7 @@ test("v8.2 selected recipe: cost, sells for, green profit with a small grey cut 
 end)
 
 test("v8.2 placement: 1 reagent and 8 reagents stay under the list and above Track Recipe; no room -> corner, never over reagents", function()
-	W.CraftPrices(); W.Boot()
+	W.Goonberg(); W.Boot()
 	local function bottomOf(f) -- our block's bottom in the stub's screen units
 		local pt = f.points[1]
 		if pt[1] == "TOPLEFT" then return pt[2]:GetBottom() + pt[5] - f.n * 15 end
@@ -1359,70 +1231,62 @@ test("v8.2 placement: 1 reagent and 8 reagents stay under the list and above Tra
 	eq(FS().errors or 0, 0, tostring(FS().lastError))
 end)
 
-test("v8 a loss is red and signed; the cut comes from the price file", function()
-	local d = W.CraftPrices()
-	d.p[100000000] = "1000" -- 10% (what the companion found in this account's AH invoices)
-	d.p[100000000 + 3915] = "4344,1,95,100;2996:1,2320:1"
+test("v11 a loss is red and signed; the AH cut is Goonberg's own rate", function()
+	W.Goonberg({ cut = 0.10, price = { [2996] = 85 } }) -- 10%: e.g. Goonberg pricing the neutral AH
 	W.Boot()
 	local l = openAt(3915)
-	truthy(has(l, "Profit: -5c · after 10% AH cut"), show(l)) -- 100 - 10 cut - 95 cost
+	truthy(has(l, "Profit: -5c · after 10% AH cut"), show(l)) -- 100 - 10 cut - (85 + 10 vendor thread)
 	truthy(box().rows[3].value.text:find("|cffff5e57", 1, true), "loss is red")
+	-- a broken or silly CutRate falls back to 5%
+	W.gb.fail.CutRate = true; W.SelectRecipe(7892)
+	truthy(has(panel(), "Profit: +43s 85c · after 5% AH cut"), show(panel()))
 end)
 
 test("v8 a material with no price leaves out cost and profit (never a guess, no reason lines)", function()
-	W.CraftPrices(); W.Boot()
+	W.Goonberg({ value = { [253885] = 9000 } }); W.Boot()
 	W.items[253885].bind = 0 -- even when the result could be sold
-	ForeverScribe_PriceData.p[100000000 + 253886] = "253885,1,,9000;2996:8,2321:2,2455:2"
-	ForeverScribe.Tooltip.Load()
-	local l = openAt(253886)
+	local l = openAt(253886) -- Minor Mana Potion: no Goonberg price, no vendor
 	eq(#l, 1, show(l)); eq(l[1], "Sells for: 90s", show(l))
 end)
 
 test("v8 bind-on-pickup product: cost only", function()
-	W.CraftPrices({}); W.Boot()
-	ForeverScribe_PriceData.p[100000000 + 253886] = "253885,1,830,;2996:8,2321:2"
-	ForeverScribe.Tooltip.Load()
-	local l = openAt(253886)
+	W.Goonberg({ price = { [2455] = 67 }, value = { [253885] = 9000 } }); W.Boot()
+	local l = openAt(253886) -- 8 x 62 + 2 x 100 (vendor thread) + 2 x 67
 	eq(#l, 1, show(l)); eq(l[1], "Cost to craft: 8s 30c", show(l))
 end)
 
 test("v8.2 nothing computable: no block at all", function()
-	W.CraftPrices({}); W.Boot()
-	ForeverScribe_PriceData.p[100000000 + 253886] = "253885,1,,;2996:8,2321:2,2455:2"
-	ForeverScribe.Tooltip.Load()
+	W.Goonberg(); W.Boot()
 	eq(#openAt(253886), 0)
 	eq(box().shown, false)
 end)
 
 test("v8.2 no Shift breakdown: holding Shift changes nothing", function()
-	W.CraftPrices(); W.Boot(); W.shift = true
+	W.Goonberg(); W.Boot(); W.shift = true
 	W.bags[0][6] = { itemID = 2996, count = 3 }
 	local l = openAt(3915)
 	eq(#l, 3, show(l))
 	for _, s in ipairs(l) do truthy(not s:find("each", 1, true) and not s:find("AH cut (", 1, true), show(l)) end
 end)
 
-test("v8 a recipe the companion didn't precompute is read from the client's schematic", function()
-	W.CraftPrices(); W.Boot()
+test("v11 recipe, count and materials come from the client's schematic; vendor where cheaper", function()
+	W.Goonberg({ price = { [6889] = 159 } }); W.Boot()
 	W.trade.recipes[6413] = { name = "Herb Baked Egg", learned = true, output = 6888, qty = 1,
 		reagents = { { itemID = 6889, qty = 1 }, { itemID = 2678, qty = 1 } } }
-	ForeverScribe_PriceData.d[6889] = "159,150,20,160,160"
-	ForeverScribe.Tooltip.Load()
 	local l = openAt(6413)
-	truthy(has(l, "Cost to craft: 1s 61c"), show(l)) -- 159 egg + 2c vendor-only spice
-	truthy(has(l, "Sells for: 50c"), show(l))
+	truthy(has(l, "Cost to craft: 1s 61c"), show(l)) -- 159 egg + 2c vendor-only spice (shipped list price)
+	truthy(has(l, "Sells for: 50c"), show(l)) -- ValuePrice 50, not the 52 market price
 	truthy(has(l, "Profit: -1s 14c · after 5% AH cut"), show(l)) -- 50 - 3 (5% cut of 50c, half up) - 161
 end)
 
 test("v8.2 a craft that makes several says so", function()
-	W.CraftPrices(); W.Boot()
-	ForeverScribe_PriceData.p[100000000 + 3915] = "4344,5,72,500;2996:1,2320:1"
-	ForeverScribe.Tooltip.Load()
+	W.Goonberg(); W.Boot()
+	W.trade.recipes[3915].qty = 5
 	truthy(has(openAt(3915), "Sells for (makes 5): 5s"), show(panel()))
 end)
 
 test("v8 off hides the numbers; switching recipes and closing the window hide or redraw them", function()
-	W.CraftPrices(); W.Boot(); W.OpenProfessions()
+	W.Goonberg(); W.Boot(); W.OpenProfessions()
 	ForeverScribe.Slash("craftprices off")
 	eq(ForeverScribeDB.settings.craftprices, "off")
 	W.SelectRecipe(7892)
@@ -1435,7 +1299,7 @@ test("v8 off hides the numbers; switching recipes and closing the window hide or
 end)
 
 test("v8.2 dead/ghost: unloaded crafting page -> no numbers, a clear message, no errors, no recipe scan", function()
-	W.CraftPrices(); W.Boot()
+	W.Goonberg(); W.Boot()
 	W.dead = true
 	W.OpenProfessionsFailed()
 	W.TickUpdates(0.5)
@@ -1460,7 +1324,7 @@ test("v8.2 dead/ghost: unloaded crafting page -> no numbers, a clear message, no
 end)
 
 test("v8.2 dead after an earlier session: the form's stale recipe never brings back numbers on the empty page", function()
-	W.CraftPrices(); W.Boot()
+	W.Goonberg(); W.Boot()
 	W.OpenProfessions(); W.SelectRecipe(7892)
 	truthy(has(panel(), "Cost to craft: 27s 30c"), show(panel()))
 	W.CloseProfessions()
@@ -1474,7 +1338,7 @@ test("v8.2 dead after an earlier session: the form's stale recipe never brings b
 end)
 
 test("v8.2 a failed open while alive (combat, interrupted): generic message; a loaded profession never gets one", function()
-	W.CraftPrices(); W.Boot()
+	W.Goonberg(); W.Boot()
 	W.OpenProfessionsFailed(); W.TickUpdates(2)
 	eq(W.NoticeText(), "This profession didn't open. Try again.")
 	W.CloseProfessions()
@@ -1487,7 +1351,7 @@ test("v8.2 a failed open while alive (combat, interrupted): generic message; a l
 end)
 
 test("v8.2 do-not-touch: no writes and only getters on Blizzard's profession frames (open, select, fail, close)", function()
-	W.CraftPrices(); W.Boot()
+	W.Goonberg(); W.Boot()
 	W.OpenProfessions(); W.SelectRecipe(7892, 1); W.SelectRecipe(3915, 8, 2); W.TickUpdates(1)
 	W.descExtra = 40; W.SelectRecipe(7892, 8); W.descExtra = 80; W.SelectRecipe(7892, 8)
 	W.CloseProfessions()
@@ -1505,17 +1369,82 @@ test("v8.2 do-not-touch: no writes and only getters on Blizzard's profession fra
 	end
 end)
 
-test("v8 no price file: nothing shown, no errors; the window opened before login is watched late", function()
+test("v11 without Goonberg Terminal: nothing drawn, no message, no errors; the window opened before login is watched late", function()
 	W.Boot()
 	eq(openAt(7892)[1], nil)
+	eq(W.NoticeText(), nil, "no placeholder or message")
 	eq(FS().errors or 0, 0, tostring(FS().lastError))
+	ForeverScribe.Slash("craftprices on")
+	truthy(lastChat():find("Goonberg Terminal", 1, true), lastChat())
+	-- the global without the addon loaded (or the addon without its global) is not enough
+	dofile(ROOT .. "tests/lua/wow_stub.lua"); W.Reset(); W.ROOT = ROOT
+	W.Goonberg({ loaded = false }); W.Boot()
+	eq(openAt(7892)[1], nil, "global present, addon not loaded")
+	dofile(ROOT .. "tests/lua/wow_stub.lua"); W.Reset(); W.ROOT = ROOT
+	W.Goonberg({ global = false }); W.Boot()
+	eq(openAt(7892)[1], nil, "addon loaded, global missing")
 	-- profession UI loaded before ForeverScribe: the watcher still starts on TRADE_SKILL_SHOW
 	dofile(ROOT .. "tests/lua/wow_stub.lua"); W.Reset(); W.ROOT = ROOT
-	W.CraftPrices(); W.OpenProfessions(); W.SelectRecipe(7892)
+	W.Goonberg(); W.OpenProfessions(); W.SelectRecipe(7892)
 	W.Boot(); W.Fire("TRADE_SKILL_SHOW")
 	W.TickUpdates(1)
 	truthy(has(panel(), "Profit: +43s 85c · after 5% AH cut"), show(panel()))
 	eq(ForeverScribe.Craft.hooked, true)
+end)
+
+test("v11 Goonberg errors are \"no price\": a raising Price or ValuePrice drops only its lines, never counts an error", function()
+	W.Goonberg(); W.Boot()
+	W.gb.fail.Price = true
+	local l = openAt(7892) -- every AH price fails; Bolt of Woolen Cloth has no vendor -> no cost
+	eq(#l, 1, show(l)); eq(l[1], "Sells for: 74s 90c", show(l))
+	W.gb.fail.Price, W.gb.fail.ValuePrice = nil, true
+	W.SelectRecipe(3915)
+	l = panel(); eq(#l, 1, show(l)); eq(l[1], "Cost to craft: 72c", show(l))
+	-- non-numbers, zero, NaN and secret values are no price either
+	W.gb.fail.ValuePrice = nil
+	W.gb.value[4344] = "lots"; W.SelectRecipe(7892); W.SelectRecipe(3915)
+	eq(#panel(), 1, show(panel()))
+	W.gb.value[4344] = 0/0; W.SelectRecipe(7892); W.SelectRecipe(3915); eq(#panel(), 1, show(panel()))
+	W.gb.value[4344] = W.Secret(100); W.SelectRecipe(7892); W.SelectRecipe(3915); eq(#panel(), 1, show(panel()))
+	eq(FS().errors or 0, 0, tostring(FS().lastError))
+end)
+
+test("v11 prices follow Goonberg while the recipe stays selected (re-read every 5 s, not every frame)", function()
+	W.Goonberg(); W.Boot()
+	openAt(3915)
+	local calls = W.gb.calls
+	W.TickUpdates(0.3); W.TickUpdates(0.3)
+	eq(W.gb.calls, calls, "no Goonberg calls while nothing changed")
+	W.gb.value[4344] = 200
+	W.Advance(2); truthy(has(panel(), "Sells for: 1s"), "still the old price 2 s later: " .. show(panel()))
+	W.Advance(4); truthy(has(panel(), "Sells for: 2s"), show(panel()))
+end)
+
+test("v11 a vendor price your characters saw wins over the shipped list and Goonberg", function()
+	W.Goonberg(); W.Boot()
+	C().vendors = { capturedAt = 1, npcs = { [1234] = { items = {
+		{ itemID = 2320, price = 18, stack = 2 }, -- 9c each: cheaper than the list's 10c
+		{ itemID = 2996, price = 1, stack = 1, limited = 3 }, -- limited stock never counts
+	} } } }
+	local l = openAt(3915)
+	truthy(has(l, "Cost to craft: 71c"), show(l)) -- 62 (Goonberg) + 9 (seen)
+end)
+
+test("v11 craftdebug says whether Goonberg is loaded and which reagents have a price", function()
+	W.Goonberg(); W.Boot()
+	openAt(253886)
+	local n = #W.chat
+	ForeverScribe.Slash("craftdebug")
+	local out = table.concat(W.chat, "\n", n + 1)
+	truthy(out:find("goonberg loaded=true global=true usable=true cut=5%", 1, true), out)
+	truthy(out:find("reagents priced 2/3", 1, true) and out:find("2455 x2=no price", 1, true), out)
+	truthy(out:find("2321 x2=100c vendor", 1, true) and out:find("2996 x8=62c AH", 1, true), out)
+	dofile(ROOT .. "tests/lua/wow_stub.lua"); W.Reset(); W.ROOT = ROOT
+	W.Boot(); n = #W.chat
+	ForeverScribe.Slash("craftprices debug")
+	out = table.concat(W.chat, "\n", n + 1)
+	truthy(out:find("goonberg loaded=false global=false usable=false", 1, true), out)
+	eq(FS().errors or 0, 0, tostring(FS().lastError))
 end)
 
 test("v8 Craft.lua never crafts, buys, sells, casts or touches the Create buttons", function()
@@ -1532,7 +1461,7 @@ test("v8 Craft.lua never crafts, buys, sells, casts or touches the Create button
 end)
 
 test("v8 secret values in the schematic or recipe info degrade silently", function()
-	W.CraftPrices(); W.Boot()
+	W.Goonberg(); W.Boot()
 	W.trade.recipes[6413] = { name = W.Secret("Herb Baked Egg"), learned = true, output = W.Secret(6888), qty = 1,
 		reagents = { { itemID = W.Secret(6889), qty = 1 } } }
 	W.OpenProfessions()
@@ -1542,20 +1471,6 @@ test("v8 secret values in the schematic or recipe info degrade silently", functi
 	eq(FS().errors or 0, 0, tostring(FS().lastError))
 end)
 
-test("v6 tooltip: secret or missing pieces degrade silently", function()
-	W.Prices(); W.Boot()
-	for _, pc in ipairs(W.postCalls) do pc[2](GameTooltip, { type = 0, id = W.Secret(), lines = { W.Secret() } }) end
-	C_Item.GetItemCount, GetMoneyString = nil, nil
-	local l = tip(4305)
-	truthy(has(l, "Typical price | 8s 68c"), show(l)) -- plain g/s/c fallback reads the same after stripping
-	truthy(not has(l, "Your 12 are worth | 1g 4s 16c"))
-	eq(FS().errors or 0, 0, tostring(FS().lastError))
-	-- a client with neither hook nor tooltip
-	dofile(ROOT .. "tests/lua/wow_stub.lua"); W.Reset(); W.ROOT = ROOT
-	TooltipDataProcessor, GameTooltip, ItemRefTooltip = nil, nil, nil
-	W.Prices(); W.Boot()
-	eq(FS().errors or 0, 0, tostring(FS().lastError)); eq(C().snapshot.level, 23)
-end)
 
 -- v0.7 Polestar guide reader --------------------------------------------------
 local function pol() return C().snapshot.polestar end
@@ -1654,11 +1569,11 @@ test("options: without the Settings API there is no panel; /scribe prints status
 	eq(Settings, nil)
 	eq(ForeverScribe.Options.Register(), false)
 	ForeverScribe.Slash("")
-	truthy(table.concat(W.chat, "\n"):find("v0.10.1", 1, true), "status line instead of a panel")
+	truthy(table.concat(W.chat, "\n"):find("v0.11.0", 1, true), "status line instead of a panel")
 	ForeverScribe_OnAddonCompartmentClick("ForeverScribe", "LeftButton")
 	ForeverScribe_OnAddonCompartmentEnter("ForeverScribe", UIParent)
 	ForeverScribe_OnAddonCompartmentLeave("ForeverScribe", UIParent)
-	ForeverScribe.Slash("tooltip off") -- Refresh with no panel
+	ForeverScribe.Slash("craftprices off") -- Refresh with no panel
 	eq(ForeverScribe.errors or 0, 0, tostring(ForeverScribe.lastError))
 end)
 
@@ -1678,7 +1593,7 @@ test("options: registers one AddOns category with the toggles, dropdowns and sta
 	eq(#S.categories, 1); eq(S.categories[1].name, "ForeverScribe")
 	eq(#S.addOnCategories, 1, "listed under AddOns"); eq(S.addOnCategories[1], S.categories[1])
 	local rows = table.concat(kinds(), " | ")
-	eq(rows, "# Prices | AH prices in tooltips | Only with Shift | Craft profit | # General | Reload reminder | "
+	eq(rows, "# Crafting | Craft profit | # General | Reload reminder | "
 		.. "Waypoint arrow | Minimap button | # Status | ForeverScribeStatusLineTemplate | ", "panel rows, in order (the button row has no label)")
 	-- short text: labels and dropdown choices fit without "…"; each tooltip is one short line
 	for _, i in ipairs(W.SettingsRows()) do
@@ -1691,10 +1606,7 @@ test("options: registers one AddOns category with the toggles, dropdowns and sta
 	end
 	eq(S.settings.FOREVERSCRIBE_NPCTARGET, nil, "NPC targeting stays a slash command"); eq(S.settings.FOREVERSCRIBE_PLAYED, nil)
 	for var, s in pairs(S.settings) do truthy(var:match("^FOREVERSCRIBE_"), var); eq(type(s.default), s.varType, var .. " default type") end
-	-- Shift row is a child of the tooltip row and greys out with it
-	local shiftInit
-	for _, i in ipairs(W.SettingsRows()) do if i.data.setting == setting("FOREVERSCRIBE_TOOLTIP_SHIFT") then shiftInit = i end end
-	truthy(shiftInit and shiftInit.parent and shiftInit.parent.data.setting == setting("FOREVERSCRIBE_TOOLTIP"), "shift under tooltip")
+	eq(S.settings.FOREVERSCRIBE_TOOLTIP, nil, "the AH tooltip switches are gone (0.11)"); eq(S.settings.FOREVERSCRIBE_TOOLTIP_SHIFT, nil)
 	-- the reminder dropdown: off / 15 / 30 / 60
 	local remindInit
 	for _, i in ipairs(W.SettingsRows()) do if i.data.setting == setting("FOREVERSCRIBE_REMIND") then remindInit = i end end
@@ -1705,12 +1617,9 @@ end)
 
 test("options: panel and slash commands write the same settings both ways", function()
 	local S = W.FakeSettings()
-	W.Prices(); W.Boot()
+	W.Boot()
 	local db = ForeverScribeDB.settings
 	-- panel -> slash state
-	setting("FOREVERSCRIBE_TOOLTIP"):SetValue(false); eq(db.tooltip, "off"); eq(ForeverScribe.Tooltip.Mode(), "off")
-	setting("FOREVERSCRIBE_TOOLTIP"):SetValue(true); eq(ForeverScribe.Tooltip.Mode(), "on")
-	setting("FOREVERSCRIBE_TOOLTIP_SHIFT"):SetValue(true); eq(ForeverScribe.Tooltip.Mode(), "shift")
 	setting("FOREVERSCRIBE_CRAFTPRICES"):SetValue(false); eq(db.craftprices, "off"); eq(ForeverScribe.Craft.Enabled(), false)
 	setting("FOREVERSCRIBE_REMIND"):SetValue(30); eq(ForeverScribe.ReminderMinutes(), 30)
 	setting("FOREVERSCRIBE_REMIND"):SetValue(0); eq(ForeverScribe.ReminderMinutes(), 0)
@@ -1719,10 +1628,6 @@ test("options: panel and slash commands write the same settings both ways", func
 	setting("FOREVERSCRIBE_MINIMAP"):SetValue(false); eq(db.minimap, false); eq(ForeverScribeMinimapButton:IsShown(), false)
 	setting("FOREVERSCRIBE_MINIMAP"):SetValue(true); eq(db.minimap, nil); eq(ForeverScribeMinimapButton:IsShown(), true)
 	-- slash -> what the panel reads
-	ForeverScribe.Slash("tooltip on"); eq(setting("FOREVERSCRIBE_TOOLTIP"):GetValue(), true); eq(setting("FOREVERSCRIBE_TOOLTIP_SHIFT"):GetValue(), false)
-	ForeverScribe.Slash("tooltip shift"); eq(setting("FOREVERSCRIBE_TOOLTIP_SHIFT"):GetValue(), true); eq(setting("FOREVERSCRIBE_TOOLTIP"):GetValue(), true)
-	ForeverScribe.Slash("tooltip off"); eq(setting("FOREVERSCRIBE_TOOLTIP"):GetValue(), false); eq(setting("FOREVERSCRIBE_TOOLTIP_SHIFT"):GetValue(), false)
-	setting("FOREVERSCRIBE_TOOLTIP_SHIFT"):SetValue(true); eq(ForeverScribe.Tooltip.Mode(), "off", "Shift alone doesn't turn prices back on")
 	ForeverScribe.Slash("craftprices on"); eq(setting("FOREVERSCRIBE_CRAFTPRICES"):GetValue(), true)
 	ForeverScribe.Slash("remind 45"); eq(setting("FOREVERSCRIBE_REMIND"):GetValue(), 45)
 	local remindInit
@@ -1736,13 +1641,13 @@ test("options: panel and slash commands write the same settings both ways", func
 	ForeverScribe.Slash("npcs target off"); eq(db.npcTarget, false); ForeverScribe.Slash("npcs target on"); eq(db.npcTarget, nil)
 	ForeverScribe.Slash("played off"); eq(db.played, false)
 	-- an open panel is told to redraw after a slash command; a closed one is not
-	eq(S.notified.FOREVERSCRIBE_TOOLTIP, nil, "panel closed: no redraw")
+	eq(S.notified.FOREVERSCRIBE_CRAFTPRICES, nil, "panel closed: no redraw")
 	S.panelShown = true
-	ForeverScribe.Slash("tooltip on")
-	truthy((S.notified.FOREVERSCRIBE_TOOLTIP or 0) >= 1, "open panel redrawn")
+	ForeverScribe.Slash("craftprices off")
+	truthy((S.notified.FOREVERSCRIBE_CRAFTPRICES or 0) >= 1, "open panel redrawn")
 	-- the setting survives /reload
 	W.Relog(true)
-	eq(ForeverScribeDB.settings.tooltip, "on"); eq(ForeverScribeDB.settings.remind, 45)
+	eq(ForeverScribeDB.settings.craftprices, "off"); eq(ForeverScribeDB.settings.remind, 45)
 	eq(ForeverScribe.errors or 0, 0, tostring(ForeverScribe.lastError))
 end)
 
@@ -1754,9 +1659,9 @@ test("options: /scribe opens the panel; /scribe help lists commands; combat says
 	eq(#S.opened, 1); eq(S.opened[1], S.categories[1]:GetID(), "opened on our page")
 	eq(#W.chat, n, "no chat spam when the panel opens")
 	ForeverScribe.Slash("help")
-	truthy(lastChat():find("tooltip on|off|shift", 1, true) and lastChat():find("craftprices", 1, true), lastChat())
+	truthy(not lastChat():find("tooltip", 1, true) and lastChat():find("craftprices on|off|debug", 1, true), lastChat())
 	ForeverScribe.Slash("status")
-	truthy(table.concat(W.chat, "\n"):find("v0.10.1", 1, true))
+	truthy(table.concat(W.chat, "\n"):find("v0.11.0", 1, true))
 	W.combat = true
 	ForeverScribe.Slash("")
 	eq(#S.opened, 1, "not opened in combat")
@@ -1764,18 +1669,16 @@ test("options: /scribe opens the panel; /scribe help lists commands; combat says
 	eq(W.reloads, 0, "nothing reloads")
 end)
 
-test("options: one short status line (version, last save, price age); no prices says so", function()
+test("options: one short status line (version, last save); no price age any more", function()
 	W.FakeSettings()
 	W.Boot()
-	eq(table.concat(W.RenderStatusRows(), "|"), "v0.10.1 · saved just now · no prices yet")
-	W.FakeSettings()
-	W.Reset(); W.FakeSettings(); W.Prices(); W.Boot()
+	eq(table.concat(W.RenderStatusRows(), "|"), "v0.11.0 · saved just now")
 	W.time = W.time + 20 * 60
 	local rows = W.RenderStatusRows()
 	eq(#rows, 1, table.concat(rows, "|"))
-	eq(rows[1], "v0.10.1 · saved 20 min ago · prices 34 min old")
+	eq(rows[1], "v0.11.0 · saved 20 min ago")
 	W.time = W.time + 3 * 3600
-	eq(W.RenderStatusRows()[1], "v0.10.1 · saved 3 h ago · prices 4 h old")
+	eq(W.RenderStatusRows()[1], "v0.11.0 · saved 3 h ago")
 	-- the save button reloads only when clicked
 	local button
 	for _, i in ipairs(W.SettingsRows()) do if i.kind == "button" then button = i end end
@@ -1785,7 +1688,7 @@ end)
 
 test("compartment: TOC points at real globals; click opens the panel, hover shows a tooltip", function()
 	local S = W.FakeSettings()
-	W.Prices(); W.Boot()
+	W.Boot()
 	for _, field in ipairs({ "AddonCompartmentFunc", "AddonCompartmentFuncOnEnter", "AddonCompartmentFuncOnLeave" }) do
 		local fn = W.TocField("ForeverScribe", field)
 		truthy(fn and type(_G[fn]) == "function", field .. " -> " .. tostring(fn))
@@ -1797,7 +1700,7 @@ test("compartment: TOC points at real globals; click opens the panel, hover show
 	for _, l in ipairs(GameTooltip.lines or {}) do seen[#seen + 1] = tostring(l.left) end
 	local text = table.concat(seen, "\n")
 	truthy(text:find("ForeverScribe", 1, true) and text:find("Click: options", 1, true), text)
-	truthy(text:find("v0.10.1 · saved", 1, true), text)
+	truthy(text:find("v0.11.0 · saved", 1, true), text)
 	_G[W.TocField("ForeverScribe", "AddonCompartmentFuncOnLeave")]("ForeverScribe", UIParent)
 	eq(ForeverScribe.errors or 0, 0, tostring(ForeverScribe.lastError))
 end)
@@ -1805,18 +1708,17 @@ end)
 test("addon list: every shipped addon has an icon and a readable title grouped under ForeverScribe", function()
 	local icon = W.TocField("ForeverScribe", "IconTexture")
 	eq(icon, "Interface\\ICONS\\INV_Scroll_04")
-	for _, n in ipairs({ "ForeverScribe_Prices", "ForeverScribe_Route01", "ForeverScribe_Route02", "ForeverScribe_Route03", "ForeverScribe_Live" }) do
+	for _, n in ipairs({ "ForeverScribe_Route01", "ForeverScribe_Route02", "ForeverScribe_Route03", "ForeverScribe_Live" }) do
 		eq(W.TocField(n, "IconTexture"), icon, n .. " icon")
 		eq(W.TocField(n, "Group"), "ForeverScribe", n .. " group")
 		truthy(W.TocField(n, "Title"):find("^ForeverScribe · "), n .. " title " .. W.TocField(n, "Title"))
 		eq(W.TocField(n, "Version") ~= nil, true)
 	end
-	eq(W.TocField("ForeverScribe_Prices", "Title"), "ForeverScribe · AH prices")
 	for i = 1, 3 do eq(W.TocField(string.format("ForeverScribe_Route%02d", i), "Title"), "ForeverScribe · Agent waypoints " .. i .. " of 3") end
-	for _, n in ipairs({ "ForeverScribe", "ForeverScribe_Prices", "ForeverScribe_Route01", "ForeverScribe_Live" }) do
+	for _, n in ipairs({ "ForeverScribe", "ForeverScribe_Route01", "ForeverScribe_Live" }) do
 		truthy(#W.TocField(n, "Notes") <= 130, n .. " notes stay short")
 	end
-	eq(W.TocField("ForeverScribe", "Version"), "0.10.1"); eq(ForeverScribe and ForeverScribe.VERSION or "0.10.1", "0.10.1")
+	eq(W.TocField("ForeverScribe", "Version"), "0.11.0"); eq(ForeverScribe and ForeverScribe.VERSION or "0.11.0", "0.11.0")
 	local toc = assert(io.open(ROOT .. "addon/ForeverScribe/ForeverScribe.toc")):read("*a")
 	truthy(toc:find("\nOptions.lua\n", 1, true) and toc:find("\nOptions.xml\n", 1, true), "Options files listed")
 	truthy(toc:find("\nMinimap.lua\n", 1, true), "Minimap.lua listed")
@@ -1824,7 +1726,7 @@ end)
 
 test("minimap button: shown by default on the minimap edge; drag moves it and the angle survives /reload", function()
 	local S = W.FakeSettings()
-	W.Prices(); W.Boot()
+	W.Boot()
 	local b = ForeverScribeMinimapButton
 	truthy(b and b.shown, "button created and shown")
 	eq(b.kind, "Button")
@@ -1850,7 +1752,7 @@ test("minimap button: shown by default on the minimap edge; drag moves it and th
 	local seen = {}
 	for _, l in ipairs(GameTooltip.lines or {}) do seen[#seen + 1] = tostring(l.left) end
 	local text = table.concat(seen, "\n")
-	truthy(text:find("ForeverScribe", 1, true) and text:find("v0.10.1 · saved just now · prices", 1, true) and text:find("Drag: move", 1, true), text)
+	truthy(text:find("ForeverScribe", 1, true) and text:find("v0.11.0 · saved just now", 1, true) and text:find("Drag: move", 1, true), text)
 	b.scripts.OnLeave(b)
 	-- survives /reload; /scribe minimap off hides it and that survives too
 	W.Relog(true)
@@ -1884,10 +1786,10 @@ test("minimap button: offsets for round and square minimaps; no Minimap frame is
 end)
 
 test("addon list: captured at login and again at logout, so a session that ends within seconds saves the current list", function()
-	W.addonList[1].version = "0.10.1"
+	W.addonList[1].version = "0.11.0"
 	W.Boot()
 	local a = C().addons
-	truthy(a and a.list and a.list[1].version == "0.10.1", "addon list stored at login, before any delayed scan")
+	truthy(a and a.list and a.list[1].version == "0.11.0", "addon list stored at login, before any delayed scan")
 	ForeverScribeDB.chars[ForeverScribe.charKey].addons = { list = { { name = "Stale", version = "0.9.0" } }, capturedAt = 1 }
 	-- logout (or /reload) refreshes it before the game writes the file, even with no time for the delayed scan
 	W.Fire("PLAYER_LEAVING_WORLD"); W.Fire("PLAYER_LOGOUT")
@@ -1916,6 +1818,106 @@ test("options source: no protected calls; ReloadUI only inside the button's clic
 	truthy(src:find("function%(%)%s*ReloadUI%(%)%s*end"), "it is the click callback")
 end)
 
+
+---------------------------------------------------------------------------
+-- 0.11: WoWState parity (tests/lua/wow_stub_sheet.lua): full character sheet, debuffs, pet, bag slots
+---------------------------------------------------------------------------
+test("v11 stats: attack power / armor / defense parts, both weapons, ranged, ratings, regen, speed, current HP", function()
+	W.defMod = 3; W.Boot()
+	local st = C().snapshot.stats
+	eq(st.attackPower, 34, "0.2 total kept"); eq(st.attackPowerParts.base, 30); eq(st.attackPowerParts.pos, 6); eq(st.attackPowerParts.neg, -2)
+	eq(st.melee.mhMin, 20); eq(st.melee.mhMax, 31); eq(st.melee.ohMin, 9); eq(st.melee.ohMax, 14); eq(st.melee.ohSpeed, 1.8)
+	eq(st.melee.mhSpeed, 2.9); eq(st.meleeDamage[1], 20, "0.2 shape kept")
+	eq(st.ranged.speed, 2.6); eq(st.ranged.max, 19); eq(st.rangedHit, 1)
+	eq(st.armorParts.base, 210); eq(st.armorParts.effective, 230); eq(st.armorParts.bonus, 20)
+	eq(st.resistParts.frost.total, 10); eq(st.resistParts.frost.bonus, 10)
+	eq(st.defense, 118); eq(st.defenseParts.base, 115); eq(st.defenseParts.mod, 3)
+	eq(st.primary.int.pos, 8); eq(st.primary.int.neg, 0)
+	eq(st.ratings.hitMelee.rating, 12); eq(st.ratings.hitMelee.bonus, 0.8); eq(st.ratings.critSpell.rating, 14)
+	eq(st.ratings.critMelee, nil, "zero ratings are left out")
+	eq(st.healthNow, 512); eq(st.powerNow, 700); eq(st.powerToken, "MANA")
+	eq(st.healthRegen.out, 0.6); eq(st.powerRegen.base, 2.4)
+	eq(st.speed.run, 7); eq(st.speed.swim, 4.72)
+	eq(st.itemLevel, 17.9); eq(st.itemLevelAll, 18.4)
+	eq(st.expertise.mh, 0); eq(st.blockValue, 0)
+	eq(FS().errors or 0, 0, tostring(FS().lastError))
+end)
+
+test("v11 buffs and debuffs: stacks, time left, debuff type; secret auras stop quietly; combat defers the scan", function()
+	W.debuffs = { { spellId = 6788, name = "Weakened Soul", applications = 0, expirationTime = W.clock + 12, duration = 15, dispelName = "Magic" },
+		{ spellId = 11977, name = "Rend", applications = 3, expirationTime = W.clock + 9, duration = 21 } }
+	W.Boot()
+	local s = C().snapshot
+	eq(#s.buffs, 1); eq(s.buffs[1].n, "Arcane Intellect"); truthy(s.buffs[1].rem >= 1400, tostring(s.buffs[1].rem))
+	eq(#s.debuffs, 2); eq(s.debuffs[1].type, "Magic"); eq(s.debuffs[2].st, 3); eq(s.debuffs[1].self, nil)
+	truthy(s.aurasAt and s.aurasAt >= W.time - 60, "aura read time stored")
+	-- in combat: no scan until combat ends
+	W.combat = true; W.debuffs = {}
+	W.Fire("UNIT_AURA", "player"); W.Advance(4)
+	eq(#C().snapshot.debuffs, 2, "not rescanned in combat")
+	W.combat = false; W.Fire("PLAYER_REGEN_ENABLED"); W.Advance(3)
+	eq(#C().snapshot.debuffs, 0, "caught up after combat")
+	-- Forever raising on secret auras: raw pcall, no addon error, the last good lists are kept
+	W.debuffs = { { spellId = 11977, name = "Rend", applications = 2, expirationTime = W.clock + 9, duration = 21 } }
+	W.Fire("UNIT_AURA", "player"); W.Advance(4)
+	eq(#C().snapshot.debuffs, 1)
+	local at = C().snapshot.aurasAt
+	W.auraSecret = true; W.time = W.time + 50
+	W.Fire("UNIT_AURA", "player"); W.Advance(4)
+	eq(#C().snapshot.debuffs, 1, "kept"); eq(#C().snapshot.buffs, 1, "kept"); eq(C().snapshot.aurasAt, at)
+	eq(FS().errors or 0, 0, tostring(FS().lastError))
+end)
+
+test("v11 stats: rescanned on UNIT_STATS (debounced), deferred in combat, kept through a teardown read", function()
+	W.Boot()
+	local t0 = C().snapshot.stats.capturedAt
+	W.time = W.time + 100
+	W.Fire("UNIT_STATS", "player"); W.Fire("UNIT_STATS", "player"); W.Fire("UNIT_STATS", "target")
+	W.Advance(4)
+	truthy(C().snapshot.stats.capturedAt > t0, "rescanned")
+	local t1 = C().snapshot.stats.capturedAt
+	W.combat = true; W.time = W.time + 100; W.Fire("UNIT_ATTACK_POWER", "player"); W.Advance(4)
+	eq(C().snapshot.stats.capturedAt, t1, "not during combat")
+	W.combat = false; W.Fire("PLAYER_REGEN_ENABLED"); W.Advance(3)
+	truthy(C().snapshot.stats.capturedAt > t1, "after combat")
+	-- logout teardown: everything reads empty; nothing is replaced
+	W.teardown = true; W.Fire("PLAYER_LEAVING_WORLD"); W.Fire("UNIT_STATS", "player"); W.Advance(4)
+	eq(C().snapshot.stats.healthNow, 512); eq(C().snapshot.bags.containers["1"].name, "Small Silk Pack")
+end)
+
+test("v11 pet: level, family, xp, happiness, loyalty, training points, diet, AP; kept (inactive) when dismissed", function()
+	W.pet = { name = "Fluffy", family = "Cat", level = 22, health = 420, healthNow = 400, power = 100, powerMax = 100,
+		xp = 1200, xpMax = 5000, happiness = 3, loyalty = "Loyalty Level 3", stats = { 30, 40, 35, 10, 12 } }
+	W.Boot()
+	local p = C().snapshot.pet
+	eq(p.name, "Fluffy"); eq(p.family, "Cat"); eq(p.level, 22); eq(p.health, 420); eq(p.xp, 1200); eq(p.xpMax, 5000)
+	eq(p.happiness, 3); eq(p.loyalty, "Loyalty Level 3"); eq(p.trainingPoints.total, 120); eq(p.trainingPoints.used, 45)
+	eq(p.diet[1], "Meat"); eq(p.attackPower, 100); eq(p.armor, 310); eq(p.primary.agi, 40); eq(p.active, true)
+	eq(p.damage[2], 19); eq(p.attackSpeed, 2)
+	-- dismissed: the last pet stays, marked not active
+	W.pet = nil; W.Fire("UNIT_PET", "player"); W.Advance(3)
+	eq(C().snapshot.pet.name, "Fluffy"); eq(C().snapshot.pet.active, false); truthy(C().snapshot.pet.inactiveSince)
+	-- summoned again
+	W.pet = { name = "Fluffy", family = "Cat", level = 23, health = 430, powerMax = 100, xp = 0, xpMax = 5200, happiness = 2 }
+	W.Fire("UNIT_PET", "player"); W.Advance(3)
+	eq(C().snapshot.pet.active, true); eq(C().snapshot.pet.level, 23)
+	eq(FS().errors or 0, 0, tostring(FS().lastError))
+end)
+
+test("v11 no pet ever: nothing stored", function()
+	W.Boot()
+	eq(C().snapshot.pet, nil)
+end)
+
+test("v11 equipped bags: which bag sits in each slot and how big it is; per-item durability stays on the gear", function()
+	W.Boot()
+	local c = C().snapshot.bags.containers
+	eq(c["1"].itemID, 4245); eq(c["1"].name, "Small Silk Pack"); eq(c["1"].slots, W.bagSize[1])
+	eq(c["3"].name, "Small Blue Pouch"); eq(c["4"], nil, "empty slot")
+	eq(c["0"], nil, "the backpack isn't a bag slot")
+	eq(C().snapshot.equipment.wrist.dur, 30); eq(C().snapshot.equipment.wrist.durMax, 35)
+	eq(C().snapshot.durability.min, 86)
+end)
 
 if FIXTURES then
 	dofile(ROOT .. "tests/lua/wow_stub.lua")
@@ -1981,6 +1983,16 @@ if FIXTURES then
 		next = { map = 1436, x = 0.5, y = 0.4, title = "Fly to Sentinel Hill", kind = "taxi" } }
 	W.Boot(); W.Advance(30)
 	W.WriteSV(FIXTURES .. "/sv_v7.lua")
+	-- v0.11 fixture: a character with a pet out, a debuff and the full character sheet (WoWState parity)
+	dofile(ROOT .. "tests/lua/wow_stub.lua")
+	W.Reset(); W.ROOT = ROOT
+	W.pet = { name = "Fluffy", family = "Cat", level = 22, health = 420, healthNow = 400, power = 100, powerMax = 100,
+		xp = 1200, xpMax = 5000, happiness = 3, loyalty = "Loyalty Level 3", stats = { 30, 40, 35, 10, 12 } }
+	W.debuffs = { { spellId = 11977, name = "Rend", applications = 3, expirationTime = W.clock + 60, duration = 90 } }
+	W.auras[2] = { spellId = 1243, name = "Power Word: Fortitude", applications = 0, expirationTime = W.clock + 1700, duration = 1800 }
+	W.auras[3] = { spellId = 2645, name = "Ghost Wolf", applications = 0, expirationTime = 0, duration = 0 } -- no timer
+	W.Boot(); W.Advance(30)
+	W.WriteSV(FIXTURES .. "/sv_v11.lua")
 	print("\nfixtures written to " .. FIXTURES)
 end
 

@@ -319,7 +319,17 @@ def equipment(con, ck):
                         "type": it.get("subType"), "enchant": it.get("enchant"),
                         "durability": ("%s/%s" % (it.get("dur"), it.get("durMax"))) if it.get("durMax") else None,
                         "stats": it.get("stats") or {}})
-    return {"captured_at": fmt_time(at), "equipped": out}
+    r = {"captured_at": fmt_time(at), "equipped": out}
+    du = snap.get("durability")
+    if isinstance(du, dict) and du.get("items"):
+        r["durability"] = {"lowest_pct": du.get("min"), "average_pct": du.get("avg"), "broken": du.get("broken") or 0,
+                           "damaged": du.get("damaged") or {}}
+    bags = (snap.get("bags") or {}).get("containers") if isinstance(snap.get("bags"), dict) else None
+    if isinstance(bags, dict) and bags:
+        r["bags"] = [{"bag": int(k) if str(k).isdigit() else k, "name": v.get("name"), "itemID": v.get("itemID"),
+                      "slots": v.get("slots")} for k, v in sorted(bags.items(), key=lambda kv: str(kv[0]).zfill(4))
+                     if isinstance(v, dict)]
+    return r
 
 
 def inventory(con, ck, search=None):
@@ -584,6 +594,16 @@ def summary(con, ck, now=None, consumer="default", mark=True):
     eq = equipment(con, ck)["equipped"]
     if eq:
         lines.append("Gear: " + "; ".join("%s=%s(%s)" % (e["slot"], e["name"], e["ilvl"]) for e in eq if e["slot"] not in ("shirt", "tabard", "ammo")))
+    au = buffs(con, ck, now)  # one short line, only when auras are (probably) still up
+    live = {k: [a for a in au.get(k) or [] if not (a.get("left") or "").startswith("expired")] for k in ("buffs", "debuffs")}
+    if live["buffs"] or live["debuffs"]:
+        parts = []
+        if live["buffs"]:
+            parts.append("Buffs: " + ", ".join(aura_text(a) for a in live["buffs"][:10]) +
+                         (" +%d more" % (len(live["buffs"]) - 10) if len(live["buffs"]) > 10 else ""))
+        if live["debuffs"]:
+            parts.append("Debuffs: " + ", ".join(aura_text(a) for a in live["debuffs"][:6]))
+        lines.append("; ".join(parts))
     snap, _ = latest_snapshot(con, ck)
     ql = snap.get("quests") or []
     if ql:
@@ -611,8 +631,8 @@ def summary(con, ck, now=None, consumer="default", mark=True):
     lines.extend(_v3_summary_lines(con, ck))
     nw = news(con, ck, consumer=consumer, mark=mark, now=now)
     lines.append("New since last check (%s): %s" % (nw["since"], "; ".join(nw["items"]) if nw["items"] else "nothing"))
-    lines.append("More (warm): equipment | inventory | professions | reputation | talents | quest | mail | auctions | vendor | "
-                 "currencies | history | gear/rate/craft. Rarely (cold): cold addons|keybinds|actionbars|macros")
+    lines.append("More (warm): equipment | inventory | stats | buffs | pet | professions | reputation | talents | quest | "
+                 "mail | auctions | vendor | currencies | history | gear/rate/craft. Rarely (cold): cold addons|keybinds|actionbars|macros")
     return "\n".join(lines)
 
 
@@ -833,30 +853,223 @@ def collections(con, ck):
     return out
 
 
+def _pct(v):
+    return None if v is None else round(v, 2)
+
+
 def stats(con, ck):
+    """The character sheet, full breakdown (0.11 adds every part Forever's paper doll shows)."""
     snap, at = latest_snapshot(con, ck)
     st = snap.get("stats")
     if not st:
         return _missing("character stats", NEEDS_V2)
-    prim = {k: v.get("eff") for k, v in (st.get("primary") or {}).items()}
-    out = {"captured_at": fmt_time(st.get("capturedAt") or at), "health": st.get("health"), "mana_or_power": st.get("power"),
-           "primary": prim, "armor": st.get("armor"), "resistances": st.get("resist") or {},
+    prim, prim_parts = {}, {}
+    for k, v in (st.get("primary") or {}).items():
+        if isinstance(v, dict):
+            prim[k] = v.get("eff")
+            prim_parts[k] = {x: v.get(y) for x, y in (("effective", "eff"), ("base", "base"), ("buff", "buff"),
+                                                      ("pos", "pos"), ("neg", "neg")) if v.get(y) is not None}
+    melee = {"attack_power": st.get("attackPower"), "attack_power_parts": st.get("attackPowerParts"),
+             "crit_pct": st.get("meleeCrit"), "hit_pct": st.get("meleeHit"), "haste_pct": st.get("meleeHaste"),
+             "damage": st.get("meleeDamage"), "speed": st.get("meleeSpeed"), "detail": st.get("melee"),
+             "expertise": st.get("expertise")}
+    ranged = {"attack_power": st.get("rangedAttackPower"), "attack_power_parts": st.get("rangedAttackPowerParts"),
+              "crit_pct": st.get("rangedCrit"), "hit_pct": st.get("rangedHit"), "haste_pct": st.get("rangedHaste"),
+              "weapon": st.get("ranged")}
+    out = {"captured_at": fmt_time(st.get("capturedAt") or at),
+           "health": st.get("health"), "health_now": st.get("healthNow"),
+           "power": st.get("power"), "power_now": st.get("powerNow"), "power_type": st.get("powerToken") or st.get("powerType"),
+           "primary": prim, "primary_parts": prim_parts, "armor": st.get("armor"), "armor_parts": st.get("armorParts"),
+           "resistances": st.get("resist") or {}, "resistance_parts": st.get("resistParts"),
            "spell": {"power_by_school": st.get("spellPower"), "best": st.get("spellPowerMax"), "healing": st.get("healing"),
                      "crit_pct": st.get("spellCrit"), "hit_pct": st.get("spellHit"), "haste_pct": st.get("spellHaste"),
                      "penetration": st.get("spellPen")},
-           "melee": {"attack_power": st.get("attackPower"), "crit_pct": st.get("meleeCrit"), "hit_pct": st.get("meleeHit"),
-                     "damage": st.get("meleeDamage"), "speed": st.get("meleeSpeed")},
-           "ranged": {"attack_power": st.get("rangedAttackPower"), "crit_pct": st.get("rangedCrit")},
-           "defense": {"defense": st.get("defense"), "dodge_pct": st.get("dodge"), "parry_pct": st.get("parry"),
-                       "block_pct": st.get("block")},
-           "mana_regen_per_5s": st.get("manaRegen"), "avg_item_level": st.get("itemLevel"),
+           "melee": melee, "ranged": ranged,
+           "defense": {"defense": st.get("defense"), "parts": st.get("defenseParts"), "dodge_pct": st.get("dodge"),
+                       "parry_pct": st.get("parry"), "block_pct": st.get("block"), "block_value": st.get("blockValue")},
+           "haste_pct": st.get("haste"), "armor_penetration": st.get("armorPen"), "ratings": st.get("ratings"),
+           "mana_regen_per_5s": st.get("manaRegen"), "health_regen": st.get("healthRegen"),
+           "power_regen": st.get("powerRegen"), "speed": st.get("speed"),
+           "avg_item_level": st.get("itemLevel"), "avg_item_level_all": st.get("itemLevelAll"),
            "durability": snap.get("durability"), "buffs": [b.get("n") for b in _l(snap.get("buffs"))],
-           "pvp": snap.get("pvp"), "guild": snap.get("guild"), "game_mode": snap.get("mode")}
+           "debuffs": [b.get("n") for b in _l(snap.get("debuffs"))],
+           "pet": _pet_line(snap.get("pet")), "pvp": snap.get("pvp"), "guild": snap.get("guild"), "game_mode": snap.get("mode")}
     sk = [s for s in _l(snap.get("skills")) if (s.get("group") or "") in ("Weapon Skills", "Armor Proficiencies")]
     if sk:
         out["weapon_armor_skills"] = {s.get("name"): "%s/%s" % (s.get("rank"), s.get("max")) for s in sk}
-    out["note"] = "Stats are refreshed after gear changes, level-ups and buffs; buffs reflect the moment of the snapshot."
+    out["note"] = ("Stats are refreshed after gear changes, level-ups, stat changes and combat; buffs reflect the "
+                   "moment of the snapshot. `foreverscribe buffs` / `pet` for details.")
     return out
+
+
+def _n(v, nd=1):
+    if v is None:
+        return "?"
+    if isinstance(v, float):
+        return (("%." + str(nd) + "f") % v).rstrip("0").rstrip(".")
+    return str(v)
+
+
+def _parts(p):
+    if not isinstance(p, dict):
+        return ""
+    bits = [_n(p.get("base"))]
+    if p.get("pos"):
+        bits.append("+" + _n(p["pos"]))
+    if p.get("neg"):
+        bits.append(_n(p["neg"]))
+    return " (" + " ".join(bits) + ")" if len(bits) > 1 else ""
+
+
+def render_stats(r):
+    """Token-efficient text for `foreverscribe stats`: one line per area, parts in brackets."""
+    L = ["captured %s" % r["captured_at"]]
+    L.append("HP %s%s | %s %s%s | ilvl %s%s" % (
+        _n(r["health"]), " (now %s)" % _n(r["health_now"]) if r.get("health_now") not in (None, r["health"]) else "",
+        r.get("power_type") or "power", _n(r["power"]),
+        " (now %s)" % _n(r["power_now"]) if r.get("power_now") not in (None, r["power"]) else "",
+        _n(r["avg_item_level"]), " (all %s)" % _n(r["avg_item_level_all"]) if r.get("avg_item_level_all") not in (None, r["avg_item_level"]) else ""))
+    if r["primary_parts"]:
+        L.append("Primary: " + ", ".join("%s %s%s" % (k, _n(v.get("effective")), " (base %s, %+d/%d)" % (
+            _n(v.get("base")), v.get("pos") or 0, v.get("neg") or 0) if (v.get("pos") or v.get("neg")) else "")
+            for k, v in sorted(r["primary_parts"].items(), key=lambda kv: "str agi sta int spi".find(kv[0]))))
+    a = r.get("armor_parts") or {}
+    res = ", ".join("%s %s" % kv for kv in sorted((r.get("resistances") or {}).items()))
+    L.append("Armor %s%s%s" % (_n(r["armor"]), " (base %s, bonus %s)" % (_n(a.get("base")), _n(a.get("bonus"))) if a.get("bonus") else "",
+                               "; resist " + res if res else ""))
+    d = r["defense"]
+    dp = d.get("parts") or {}
+    L.append("Defense %s%s | dodge %s%% parry %s%% block %s%%%s" % (
+        _n(d.get("defense")), " (%s+%s)" % (_n(dp.get("base")), _n(dp.get("mod"))) if dp.get("mod") else "",
+        _n(d.get("dodge_pct"), 2), _n(d.get("parry_pct"), 2), _n(d.get("block_pct"), 2),
+        " (block value %s)" % _n(d["block_value"]) if d.get("block_value") else ""))
+    m = r["melee"]
+    det = m.get("detail") or {}
+    dmg = ("%s-%s @%ss" % (_n(det.get("mhMin")), _n(det.get("mhMax")), _n(det.get("mhSpeed"), 2))) if det else (
+        "%s-%s" % tuple(_n(x) for x in (m.get("damage") or ["?", "?"])[:2]) if m.get("damage") else "?")
+    if det.get("ohMax"):
+        dmg += ", off hand %s-%s @%ss" % (_n(det.get("ohMin")), _n(det.get("ohMax")), _n(det.get("ohSpeed"), 2))
+    exp = m.get("expertise") or {}
+    L.append("Melee: AP %s%s, damage %s, crit %s%% hit %s%% haste %s%%%s" % (
+        _n(m["attack_power"]), _parts(m.get("attack_power_parts")), dmg, _n(m["crit_pct"], 2), _n(m["hit_pct"], 2),
+        _n(m["haste_pct"], 2), ", expertise %s" % _n(exp.get("mh")) if exp.get("mh") else ""))
+    g = r["ranged"]
+    w = g.get("weapon") or {}
+    if g.get("attack_power") or w:
+        L.append("Ranged: AP %s%s%s, crit %s%% hit %s%% haste %s%%" % (
+            _n(g["attack_power"]), _parts(g.get("attack_power_parts")),
+            ", damage %s-%s @%ss" % (_n(w.get("min")), _n(w.get("max")), _n(w.get("speed"), 2)) if w else "",
+            _n(g["crit_pct"], 2), _n(g["hit_pct"], 2), _n(g["haste_pct"], 2)))
+    sp = r["spell"]
+    L.append("Spell: power %s%s, healing %s, crit %s%% hit %s%% haste %s%% pen %s" % (
+        _n(sp["best"]), " (" + ", ".join("%s %s" % kv for kv in sorted((sp.get("power_by_school") or {}).items())
+                                         if kv[1] != sp["best"]) + ")" if sp.get("power_by_school") and
+        any(v != sp["best"] for v in sp["power_by_school"].values()) else "",
+        _n(sp["healing"]), _n(sp["crit_pct"], 2), _n(sp["hit_pct"], 2), _n(sp["haste_pct"], 2), _n(sp["penetration"])))
+    regen = []
+    mr = r.get("mana_regen_per_5s") or {}
+    if mr:
+        regen.append("mana/5s %s (casting %s)" % (_n(mr.get("base")), _n(mr.get("casting"))))
+    hr = r.get("health_regen") or {}
+    if hr:
+        regen.append("health/s %s (combat %s)" % (_n(hr.get("out"), 2), _n(hr.get("combat"), 2)))
+    spd = r.get("speed") or {}
+    if spd.get("run"):
+        regen.append("run speed %s yd/s (%d%%)" % (_n(spd["run"], 2), round(spd["run"] / 7.0 * 100)))
+    if regen:
+        L.append("Regen/speed: " + "; ".join(regen))
+    if r.get("ratings"):
+        L.append("Ratings: " + ", ".join("%s %s (+%s%%)" % (k, _n(v.get("rating")), _n(v.get("bonus"), 2))
+                                         for k, v in sorted(r["ratings"].items())))
+    if r.get("haste_pct") or r.get("armor_penetration"):
+        L.append("Haste %s%%, armor penetration %s" % (_n(r.get("haste_pct"), 2), _n(r.get("armor_penetration"))))
+    du = r.get("durability") or {}
+    if du:
+        L.append("Durability: lowest %s%%, average %s%%%s" % (du.get("min"), du.get("avg"),
+                                                             ", %d BROKEN" % du["broken"] if du.get("broken") else ""))
+    if r["buffs"] or r["debuffs"]:
+        L.append("Auras: %d buffs, %d debuffs (`foreverscribe buffs`)" % (len(r["buffs"]), len(r["debuffs"])))
+    if r.get("pet"):
+        L.append("Pet: " + r["pet"] + " (`foreverscribe pet`)")
+    if r.get("weapon_armor_skills"):
+        L.append("Weapon/armor skills: " + ", ".join("%s %s" % kv for kv in r["weapon_armor_skills"].items()))
+    return "\n".join(L)
+
+
+def _left(a, age):
+    """'12m left' from an aura's seconds-left-at-capture and the capture's age; None for auras without a timer."""
+    rem = a.get("rem")
+    if rem is None:
+        return None
+    left = rem - max(0, int(age))
+    if left <= 0:
+        return "expired; %s left at capture" % _dur(max(0, rem))
+    return "%s left" % _dur(left)
+
+
+def _dur(sec):
+    sec = int(sec)
+    if sec < 90:
+        return "%ds" % sec
+    if sec < 5400:
+        return "%dm" % round(sec / 60.0)
+    return "%.1fh" % (sec / 3600.0)
+
+
+def buffs(con, ck, now=None):
+    """Buffs and debuffs on the character at the last snapshot: stacks and time left (worked out from the capture)."""
+    snap, at = latest_snapshot(con, ck)
+    if "buffs" not in snap and "debuffs" not in snap:
+        return _missing("buffs", NEEDS_V2)
+    at = snap.get("aurasAt") or at or 0  # when the auras were read (0.11); older files: the snapshot time
+    age = (now or now_ts()) - at if at else 0
+
+    def row(a):
+        return {"name": a.get("n"), "spellID": a.get("s"), "stacks": a.get("st") or 1, "left": _left(a, age),
+                "left_at_capture_s": a.get("rem"), "duration_s": a.get("dur"), "yours": bool(a.get("self")),
+                **({"type": a["type"]} if a.get("type") else {})}
+    return {"captured_at": fmt_time(at), "captured_age": fmt_age(age) if at else None,
+            "buffs": [row(a) for a in _l(snap.get("buffs"))], "debuffs": [row(a) for a in _l(snap.get("debuffs"))],
+            "note": "Time left assumes the timer kept running since the snapshot; /reload for a fresh read."}
+
+
+def aura_text(a):
+    bits = [a["name"] or "spell %s" % a["spellID"]]
+    if (a.get("stacks") or 1) > 1:
+        bits.append("x%d" % a["stacks"])
+    if a.get("type"):
+        bits.append("[%s]" % a["type"])
+    if a.get("left"):
+        bits.append("(%s)" % a["left"])
+    return " ".join(bits)
+
+
+def _pet_line(p):
+    if not isinstance(p, dict) or not p.get("name") and not p.get("family"):
+        return None
+    s = "%s, level %s %s" % (p.get("name") or "?", p.get("level") or "?", p.get("family") or p.get("type") or "pet")
+    if p.get("active") is False:
+        s += " (not out right now; last seen)"
+    return s
+
+
+HAPPINESS = {1: "unhappy", 2: "content", 3: "happy"}
+
+
+def pet(con, ck):
+    """The character's own active pet (hunter, warlock): level, xp, happiness, loyalty, training points, diet, stats."""
+    snap, at = latest_snapshot(con, ck)
+    p = snap.get("pet")
+    if not isinstance(p, dict):
+        return {"available": False, "note": "No pet seen: none was out at the last snapshot (or this class has none)."}
+    out = {"captured_at": fmt_time(p.get("capturedAt") or at), "active": p.get("active", True), "name": p.get("name"),
+           "family": p.get("family"), "type": p.get("type"), "level": p.get("level"), "health": p.get("health"),
+           "power": p.get("power"), "xp": "%s/%s" % (p.get("xp"), p.get("xpMax")) if p.get("xpMax") else None,
+           "happiness": HAPPINESS.get(p.get("happiness"), p.get("happiness")), "damage_pct": p.get("damagePct"),
+           "loyalty": p.get("loyalty"), "loyalty_rate": p.get("loyaltyRate"), "training_points": p.get("trainingPoints"),
+           "diet": p.get("diet"), "attack_power": p.get("attackPower"), "armor": p.get("armor"),
+           "damage": p.get("damage"), "attack_speed": p.get("attackSpeed"), "primary": p.get("primary")}
+    return {k: v for k, v in out.items() if v is not None}
 
 
 def currencies(con, ck):
@@ -1026,7 +1239,7 @@ def everything(con, ck, now=None):
            "professions": professions(con, ck, recipes=True), "flight_paths": flightpaths(con, ck),
            "talents": talents(con, ck), "reputation": reputation(con, ck), "explored": explored(con, ck),
            "achievements": achievements(con, ck, limit=100000), "collections": collections(con, ck),
-           "stats": stats(con, ck), "currencies": currencies(con, ck), "lockouts": lockouts(con, ck, now),
+           "stats": stats(con, ck), "buffs": buffs(con, ck, now), "pet": pet(con, ck), "currencies": currencies(con, ck), "lockouts": lockouts(con, ck, now),
            "mail": mail_v3(con, ck), "auctions": auctions(con, ck, now), "vendors": vendor(con, ck),
            "spellbook": snap.get("spells"), "quest_log": snap.get("quests"),
            "quests_completed": [dict(r) for r in con.execute(

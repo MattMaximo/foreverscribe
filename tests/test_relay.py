@@ -1,6 +1,6 @@
 """Relay transport: the end-to-end envelope (Python AES vs FIPS-197 / SP 800-38A / openssl, bash, PowerShell), fs2 codes,
 and a live run: fake game folder -> macOS sync agent -> relay (uvicorn) -> `relay sync` -> ingest -> summary, then a
-route and prices back to the game folder.
+route back to the game folder.
 
 The live test needs the relay's venv (python3 -m venv relay/.venv && relay/.venv/bin/pip install -r
 relay/requirements-dev.txt); the PowerShell checks need pwsh on PATH (or FOREVERSCRIBE_PWSH)."""
@@ -362,12 +362,12 @@ class LiveRelay(unittest.TestCase):
         st = self.fs("relay", "status")
         self.assertIn("game computer last connected", st)
         self.assertIn("up, version", st)
-        # 4) route + prices back to the game computer
+        # 4) the route back to the game computer (0.11: no price file any more)
         addons = os.path.join(self.wow, "Interface", "AddOns")
         self.assertTrue(os.path.isfile(os.path.join(addons, "ForeverScribe_Route01", "ForeverScribe_Route01.toc")))
         os.environ.update(FOREVERSCRIBE_CONFIG=self.cfg)
         os.environ.pop("FOREVERSCRIBE_DATA", None)
-        from foreverscribe import routes as RT, prices as P
+        from foreverscribe import routes as RT
         buf = io.StringIO()
         with redirect_stdout(buf):
             rc = RT.main(["add-json", json.dumps([{"title": "Bank", "mapID": 1453, "x": 60.0, "y": 50.0}])])
@@ -376,26 +376,10 @@ class LiveRelay(unittest.TestCase):
         self.assertEqual(rc, 0, buf.getvalue())
         self.assertIn("relay: encrypted and uploaded", buf.getvalue())
         rev = RT.load()["rev"]
-        # prices: a fake market scan, written in relay mode
-        sys.path.insert(0, os.path.join(ROOT, "tests"))
-        from test_prices import fake_pages, MARKET
-        with open(self.cfg, "a") as f:
-            f.write('\n[ah]\nenabled = true\nwowgg_key = "test-key"\nmarket = "%s"\n' % MARKET)
-        saved = dict(P.FETCH)
-        P.FETCH["page"] = fake_pages([])
-        saved_pause, P.PAGE_PAUSE = P.PAGE_PAUSE, 0
-        try:
-            st = P.write()
-        finally:
-            P.FETCH.clear()
-            P.FETCH.update(saved)
-            P.PAGE_PAUSE = saved_pause
-        self.assertIn("relay", [d["transport"] for d in st["written_to"]])
         log = self.game_sync()
         self.assertIn("route %s from relay written to 3 slots" % rev, log)
-        self.assertIn("from relay written", log)
         self.assertIn('rev = "%s"' % rev, rd(os.path.join(addons, "ForeverScribe_Route03", "Route.lua"), "r"))
-        self.assertEqual(P.file_rev(os.path.join(addons, "ForeverScribe_Prices", "Prices.lua")), st["rev"])
+        self.assertFalse(os.path.exists(os.path.join(addons, "ForeverScribe_Prices")), "no price addon any more")
         self.assertNotIn("from relay", self.game_sync(), "unchanged: not fetched again")
         # a relay replaying an older, validly signed route under a new seq is refused by the game side
         from foreverscribe import relay as RL0, config as C0

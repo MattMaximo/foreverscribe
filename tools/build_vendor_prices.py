@@ -2,6 +2,11 @@
 """Rebuild data/vendor-prices.json: crafting materials any ordinary vendor sells, with the price per unit.
 
   python3 tools/build_vendor_prices.py <ItemSparse.csv> <wowhead-pages-dir> [--min-vendors 50]
+  python3 tools/build_vendor_prices.py --lua      only rewrite addon/ForeverScribe/VendorPrices.lua from the JSON
+
+Writes data/vendor-prices.json (the companion's `craft --profit`) and the same prices as a data-only Lua table,
+addon/ForeverScribe/VendorPrices.lua (the profession window's craft cost, 0.11). tests/test_craft.py checks the two
+agree.
 
 Inputs (game data, nothing personal):
 - ItemSparse.csv: Forever's own client item table, from wago.tools
@@ -24,6 +29,31 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "data", "vendor-prices.json")
+LUA_OUT = os.path.join(ROOT, "addon", "ForeverScribe", "VendorPrices.lua")
+
+
+def render_lua(items):
+    """items: {itemID: [copper, name]} -> the addon's data-only table (one unit's vendor price in copper)."""
+    out = ["-- ForeverScribe: crafting materials ordinary vendors sell, one unit's price in copper (game data; generated",
+           "-- from data/vendor-prices.json by tools/build_vendor_prices.py, do not edit). A price your characters saw at",
+           "-- a vendor wins over this list price. Read by Craft.lua for the profession window's cost to craft.",
+           "ForeverScribe.VendorPrices = {"]
+    for k in sorted(items, key=int):
+        v = items[k]
+        name = str(v[1]).replace("\\", "").replace("\n", " ") if isinstance(v, list) and len(v) > 1 else ""
+        price = int(v[0] if isinstance(v, list) else v)
+        out.append("\t[%d] = %d, -- %s" % (int(k), price, name))
+    out += ["}", ""]
+    return "\n".join(out)
+
+
+def write_lua(items=None):
+    if items is None:
+        with open(OUT, encoding="utf-8") as fh:
+            items = json.load(fh)["items"]
+    with open(LUA_OUT, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(render_lua(items))
+    return LUA_OUT
 
 
 def vendor_spots(text):
@@ -39,6 +69,9 @@ def vendor_spots(text):
 
 
 def main(argv):
+    if argv[:1] == ["--lua"]:
+        print("wrote " + write_lua())
+        return 0
     if len(argv) < 2:
         print(__doc__)
         return 2
@@ -69,7 +102,8 @@ def main(argv):
     with open(OUT, "w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=1, ensure_ascii=False)
         fh.write("\n")
-    print("%d vendor-sold materials -> %s" % (len(items), OUT))
+    write_lua(out["items"])
+    print("%d vendor-sold materials -> %s, %s" % (len(items), OUT, LUA_OUT))
     return 0
 
 

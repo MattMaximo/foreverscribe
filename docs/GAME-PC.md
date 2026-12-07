@@ -37,31 +37,30 @@ The sync agent runs as a per-user scheduled task ("ForeverScribe Sync", at logon
 
 1. Fully quit and restart WoW (needed once: new addon folders are only found at launch).
 2. At character select → AddOns, make sure **ForeverScribe** (scroll icon) is enabled. Its dropdown holds
-   **ForeverScribe · AH prices** and **ForeverScribe · Agent waypoints 1–3 of 3**: data-only helpers your agent
-   fills (prices for tooltips, routes for `/fs go`); leave them ticked.
+   **ForeverScribe · Agent waypoints 1–3 of 3**: data-only helpers your agent fills (routes for `/fs go`); leave them
+   ticked.
 3. Log in, type `/scribe status`, then `/reload`. Your agent sees it within a minute.
 
 Options (0.10): **Esc → Options → AddOns → ForeverScribe**, the ForeverScribe minimap button (0.10.1; drag it around
-the edge, `/scribe minimap` hides it), the minimap's addons menu, or just `/scribe`. AH prices in tooltips (only with
-Shift), craft profit, reload reminder (off/15/30/60 min), waypoint arrow (Auto/Game), minimap button, and one status
-line (version, last save, price age). Every switch is the same setting as its slash command; NPC targeting notes and
+the edge, `/scribe minimap` hides it), the minimap's addons menu, or just `/scribe`. Craft profit, reload reminder
+(off/15/30/60 min), waypoint arrow (Auto/Game), minimap button, and one status line (version, last save). Every switch is the same setting as its slash command; NPC targeting notes and
 the login /played request stay slash-only (`/scribe npcs target on|off`, `/scribe played on|off`).
 
-In-game commands (`/scribe` or `/fs`): `help | status | last [n] | snapshot | errors | remind <min>|off | played on|off | tooltip on|off|shift | craftprices on|off | minimap [on|off] | way <x> <y> [zone] [title]` (map pin + arrow; `way clear`, `way addon auto|native`) | `npcs` (NPCs noted; `npcs target off`) | `live on|off` (only with the optional Live addon).
+In-game commands (`/scribe` or `/fs`): `help | status | last [n] | snapshot | errors | remind <min>|off | played on|off | craftprices on|off|debug | craftdebug | minimap [on|off] | way <x> <y> [zone] [title]` (map pin + arrow; `way clear`, `way addon auto|native`) | `npcs` (NPCs noted; `npcs target off`) | `live on|off` (only with the optional Live addon).
 
 Routes from your agent: `/fs go` loads the route it wrote (arrow to each stop, next stop on arrival), `/fs next`,
 `/fs back`, `/fs route` (list), `/fs route clear`. Bind `/fs go` and "next stop" under Esc > Options > Keybindings >
 AddOns > ForeverScribe. `/fs go` picks up a new route 3 times per session; `/reload` resets that and keeps your place.
 
-AH prices (0.6, when your agent has them on): item tooltips show an Auction House section (typical price, what your
-stack is worth; hold Shift for listings, trend, the other faction and sell-or-vendor). The sync agent brings fresh
-prices every ~30 minutes; the game reads them at login or `/reload`. `/scribe tooltip on|off|shift`.
+AH prices: install the **Goonberg Terminal** addon; it shows AH prices in tooltips, and ForeverScribe's profession
+window profit (Cost to craft / Sells for / Profit) uses its prices. Without it the profession window shows no
+numbers. ForeverScribe 0.11 no longer adds its own AH tooltip; the installer removes the old `ForeverScribe_Prices`.
 
 ## What it touches
 
-- `Interface/AddOns/ForeverScribe`, `ForeverScribe_Prices` and `ForeverScribe_Route01`…`03` (an existing folder with
-  that name is backed up first and restored on uninstall). 0.10 removes `ForeverScribe_Route04`…`10` and
-  `ForeverScribe_Live` that an older kit installed (only folders the installer put there).
+- `Interface/AddOns/ForeverScribe` and `ForeverScribe_Route01`…`03` (an existing folder with that name is backed up
+  first and restored on uninstall). It removes `ForeverScribe_Route04`…`10`, `ForeverScribe_Live` and (0.11)
+  `ForeverScribe_Prices` that an older kit installed (only folders that are ours).
 - `ForeverScribe_Live` (optional, macOS/Windows: `--live` / `-Live`): a tiny pixel strip of recent events in the screen
   corner that `live_capture.py` reads off the screen between saves. Not installed by default; the kit keeps it in
   `optional/`.
@@ -73,5 +72,4 @@ prices every ~30 minutes; the game reads them at login or `/reload`. `/scribe to
   `ForeverForge*.lua Polestar.lua`), both in the account folder and in each character's
   `WTF/Account/<acct>/<realm>/<character>/SavedVariables/` folder (Polestar keeps your guide progress there).
   `--extra ""` ships ForeverScribe's file only. The only things it writes inside the WoW folder are `ForeverScribe_RouteNN/Route.lua` when
-  your agent sends a route and `ForeverScribe_Prices/Prices.lua` when it sends AH prices (both checked line by line:
-  plain data, never code).
+  your agent sends a route (checked line by line: plain data, never code).

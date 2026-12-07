@@ -131,14 +131,7 @@ end
 -- Click a recipe in the list (Blizzard calls SchematicForm:Init with its recipeInfo and lays out the reagents).
 function W.SelectRecipe(rid, nReagents, nOptional)
 	local r = W.trade and W.trade.recipes[rid]
-	if not nReagents then
-		nReagents = r and r.reagents and #r.reagents or 0
-		local d = ForeverScribe_PriceData
-		local s = d and d.p and d.p[100000000 + rid]
-		if nReagents == 0 and type(s) == "string" then
-			for _ in (s:match(";(.*)$") or ""):gmatch("%d+:%d+") do nReagents = nReagents + 1 end
-		end
-	end
+	if not nReagents then nReagents = r and r.reagents and #r.reagents or 0 end
 	W.internal(function()
 		ProfessionsFrame.CraftingPage.SchematicForm:Init({ recipeID = rid, name = r and r.name, learned = true })
 		layout(nReagents, nOptional)
@@ -224,7 +217,7 @@ end
 
 function W.Reset()
 	baseReset()
-	ProfessionsFrame, ForeverScribeCraftNumbers, ForeverScribeCraftNotice, ForeverScribe_PriceData = nil, nil, nil, nil
+	ProfessionsFrame, ForeverScribeCraftNumbers, ForeverScribeCraftNotice, GoonbergTerminal = nil, nil, nil, nil
 	W.formInits, W.dead, W.profID, W.descExtra = 0, false, 0, nil
 	W.blizz = { calls = {}, writes = {} }
 	W.items[2996] = { name = "Bolt of Linen Cloth", quality = 1, stack = 20, sell = 40, class = 7 }
@@ -239,32 +232,47 @@ function W.Reset()
 	W.items[6888] = { name = "Herb Baked Egg", quality = 1, stack = 20, sell = 6, class = 0 }
 	W.items[6889] = { name = "Small Egg", quality = 1, stack = 10, sell = 4, class = 7 }
 	W.items[2678] = { name = "Mild Spices", quality = 1, stack = 20, sell = 1, class = 7 }
+	W.items[2997] = { name = "Bolt of Woolen Cloth", quality = 1, stack = 20, sell = 100, class = 7 }
+	W.items[4340] = { name = "Gray Dye", quality = 1, stack = 20, sell = 87, class = 7 }
 	W.trade = W.trade or { recipes = {} }
 	W.trade.recipes = W.trade.recipes or {}
 end
 
--- A price file with the 0.8 craft rows (what the companion writes): vendor prices as the 7th field of d rows,
--- recipes at p[100000000 + recipeID] = "product,qty,cost,sells;reagent:n,...", p[100000000] = AH cut in bp.
-function W.CraftPrices(over)
-	local d = W.Prices()
-	d.d[2996] = "62,55,900,60,61"
-	d.d[2320] = "15,12,400,15,15,,10" -- vendor 10c: cheaper than the AH
-	d.d[2321] = "105,100,800,104,110,,100"
-	d.d[2605] = "212,200,30,210,220,,100"
-	d.d[4344] = "100,95,10,100,100"
-	d.d[6385] = "7490,7000,3,7400,7300"
-	d.d[2678] = ",,,,,,2" -- vendor only (nobody lists it)
-	d.d[6888] = "50,45,40,50,52"
-	d.d[2455] = nil
-	d.d[253885] = nil -- bind on pickup: never on the AH
-	local B = 100000000
-	d.p[B] = "500"
-	d.p[B + 3915] = "4344,1,72,100;2996:1,2320:1"
-	d.p[B + 7892] = "6385,1,2730,7490;2997:4,2605:2,4340:1,2321:1"
-	d.p[B + 253886] = "253885,1,,;2996:8,2321:2,2455:2" -- Minor Mana Potion has no price: cost unknown
-	for k, v in pairs(over or {}) do d[k] = v end
-	ForeverScribe_PriceData = d
-	return d
+-- Goonberg Terminal (0.11: the craft numbers' only price source). A stand-in for its public global with the three
+-- methods ForeverScribe calls (Core.lua `_G.GoonbergTerminal`, Pack.lua FI:Price / FI:ValuePrice, Core.lua
+-- FI:CutRate), registered as a loaded addon. W.gb.price / W.gb.value: itemID -> copper; W.gb.fail[method] = true
+-- makes that method raise; W.gb.cut: the cut rate.
+-- Recipes as the client's schematic has them (W.trade.recipes): Stylish Green Shirt (7892), Brown Linen Shirt
+-- (3915), Novice Arcanist's Sash (253886, bind on pickup; Minor Mana Potion has no price).
+function W.Goonberg(opts)
+	opts = opts or {}
+	W.gb = { price = {
+		[2996] = 62, [2997] = 520, [2320] = 15, [2321] = 105, [2605] = 212, [4340] = 400, [6888] = 52,
+	}, value = { [4344] = 100, [6385] = 7490, [6888] = 50 }, fail = {}, cut = 0.05, calls = 0 }
+	for k, v in pairs(opts.price or {}) do W.gb.price[k] = v end
+	for k, v in pairs(opts.value or {}) do W.gb.value[k] = v end
+	if opts.cut then W.gb.cut = opts.cut end
+	local function call(method, t, id)
+		W.gb.calls = W.gb.calls + 1
+		if W.gb.fail[method] then error("Goonberg: " .. method .. " broke") end
+		return t[id]
+	end
+	if opts.loaded ~= false then W.loadedByName.GoonbergTerminal = true end
+	if opts.global ~= false then
+		GoonbergTerminal = {
+			Price = function(self, id) return call("Price", W.gb.price, id) end,
+			ValuePrice = function(self, id) return call("ValuePrice", W.gb.value, id) end,
+			CutRate = function(self) if W.gb.fail.CutRate then error("Goonberg: CutRate broke") end return W.gb.cut end,
+		}
+	end
+	local R = W.trade.recipes
+	R[3915] = R[3915] or { name = "Brown Linen Shirt", learned = true, output = 4344, qty = 1,
+		reagents = { { itemID = 2996, qty = 1 }, { itemID = 2320, qty = 1 } } }
+	R[7892] = R[7892] or { name = "Stylish Green Shirt", learned = true, output = 6385, qty = 1,
+		reagents = { { itemID = 2997, qty = 4 }, { itemID = 2605, qty = 2 }, { itemID = 4340, qty = 1 }, { itemID = 2321, qty = 1 } } }
+	R[253886] = R[253886] or { name = "Novice Arcanist's Sash", learned = true, output = 253885, qty = 1,
+		reagents = { { itemID = 2996, qty = 8 }, { itemID = 2321, qty = 2 }, { itemID = 2455, qty = 2 } } }
+	return W.gb
 end
 
 return W

@@ -71,18 +71,13 @@ For computers on different networks with no shared folder, LAN or tunnel. Both s
 makes a channel and prints an `fs2.` code with the relay URL, the channel id, the game side's upload token and a
 256-bit key that never reaches the relay. The sync agent gzips, encrypts (AES-256-CBC + HMAC-SHA256,
 encrypt-then-MAC) and uploads each save; `foreverscribe relay sync` on the agent computer long-polls, downloads,
-checks, decrypts and ingests within a second or two. Routes and AH prices go back the same way (the sync agent
+checks, decrypts and ingests within a second or two. Routes go back the same way (the sync agent
 checks for them on every run). Failed uploads wait in the spool like `http` pushes.
 
 Setup, security model, limits and the deploy steps: [`RELAY.md`](RELAY.md).
 
-## The other direction: AH prices (0.6)
-
-`foreverscribe prices write` sends the AH price file the same ways (details: [`PRICES.md`](PRICES.md)): `local`
-writes `Interface/AddOns/ForeverScribe_Prices/Prices.lua`; `folder` writes `<folder>/_prices/Prices.lua` (launchd
-watches `_prices`); `http`: the sync agent asks `POST /v1/prices` (signed, `X-FS-Have`) at most every 5 minutes and
-each ask refreshes the receiver's copy in the background once it is older than 30 minutes; `relay`: the encrypted
-file is uploaded at once, and `relay sync` refreshes it the same way while the game computer is connecting.
+AH prices (0.6–0.10) used to go to the game the same ways; 0.11 retired that (Goonberg Terminal shows AH prices in
+game). The sync agents and the receiver no longer fetch or serve a price file.
 
 ## The other direction: routes (0.5)
 

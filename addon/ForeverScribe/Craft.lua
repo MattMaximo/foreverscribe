@@ -1,87 +1,168 @@
--- ForeverScribe craft cost & profit in the profession window (0.8.2). Read-only. Three lines written into the recipe
+-- ForeverScribe craft cost & profit in the profession window (0.11). Read-only. Three lines written into the recipe
 -- detail pane, under Blizzard's "Reagents:" list, in Blizzard's own fonts:
---   Cost to craft  materials at their typical AH price, or the vendor's price where a vendor sells them cheaper
---   Sells for      the crafted item's typical AH price x how many one craft makes
+--   Cost to craft  materials at Goonberg Terminal's market price, or the vendor's price where a vendor sells them cheaper
+--   Sells for      the crafted item's value in Goonberg Terminal x how many one craft makes
 --   Profit         sells for - the AH cut - cost (green / red), "after 5% AH cut" in small grey beside it
--- A line that can't be calculated is left out, never guessed (bind-on-pickup result, material with no price).
+-- Prices come only from the Goonberg Terminal addon (when it is loaded): its public runtime global, called through
+-- pcall. Without Goonberg nothing is drawn (no message, no placeholder). A line that can't be calculated is left out,
+-- never guessed (bind-on-pickup result, material with no price).
 -- When the crafting page is shown but no profession loaded (the profession spell didn't cast: dead, ghost, combat,
 -- interrupted) a short message sits in the middle of the empty window instead.
 -- Never hooks Blizzard code, never writes to or calls anything on a Blizzard frame except getters (IsShown,
 -- GetRecipeInfo, GetBottom, GetFrameStrata, GetFrameLevel): our own frames, parented to UIParent, are anchored to
 -- the window and drawn just above it. It never crafts, buys or sells, never touches the Create buttons, never casts.
--- Prices come from the companion's price file (ForeverScribe_Prices): for the recipes your characters know, product,
--- count, cost and sells-for are precomputed there (p[100000000 + recipeID]), so selecting a recipe is a table lookup;
--- other recipes are read from the client's own recipe schematic.
+-- Recipe product, count and materials come from the client's own recipe schematic.
 -- Frame and API names: Forever UI source, Blizzard_Professions (ProfessionsFrame.CraftingPage.SchematicForm and its
 -- Reagents / OptionalReagents containers, ProfessionsRecipeSchematicFormMixin:GetRecipeInfo()),
 -- C_TradeSkillUI.GetRecipeSchematic / GetChildProfessionInfo / GetBaseProfessionInfo (TradeSkillUIDocumentation.lua).
--- /scribe craftprices on|off
+-- /scribe craftprices on|off|debug
 
 local FS = ForeverScribe
 local U = FS.Util
 local Try, Call, Clean, Fn = U.Try, U.Call, U.Clean, U.Fn
-local T = FS.Tooltip
 
 local K = {}
 FS.Craft = K
 
-K.BASE = 100000000 -- price file: p[BASE + recipeID] = "product,qty,cost,sells;reagent:n,...", p[BASE] = AH cut (bp)
 K.DEFAULT_CUT = 0.05
+K.GOONBERG = "GoonbergTerminal"
 local MAX_MATS = 12
 
-local CL = T and T.COLORS or {}
-local GOOD, BAD = CL.GOOD or "ff4fd36b", CL.BAD or "ffff5e57"
+local GOOD, BAD = "ff4fd36b", "ffff5e57"
+K.COLORS = { GOOD = GOOD, BAD = BAD }
 local function color(hex, s) return "|c" .. hex .. s .. "|r" end
 
 ---------------------------------------------------------------------------
--- Data
+-- Money text (Blizzard's coin icons when the client has them)
 ---------------------------------------------------------------------------
 
-local memo, memoP = {}, nil
-local function Data()
-	local P = T and T.Data and T.Data()
-	if not P and T and T.loadError == nil then T.Load(); P = T.Data() end
-	if P ~= memoP then memo, memoP = {}, P end
-	return P
+function K.Money(c)
+	c = math.floor(tonumber(c) or 0)
+	for _, name in ipairs({ "GetMoneyString", "GetCoinTextureString" }) do
+		local f = Fn(name)
+		if f then
+			local s = Try(f, c, name == "GetMoneyString" or nil)
+			if type(s) == "string" and s ~= "" then return s end
+		end
+	end
+	local gold, silver, copper = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+	local out = {}
+	if gold > 0 then out[#out + 1] = gold .. "g" end
+	if silver > 0 then out[#out + 1] = silver .. "s" end
+	if copper > 0 or #out == 0 then out[#out + 1] = copper .. "c" end
+	return table.concat(out, " ")
 end
 
--- The AH's cut of a sale, as a fraction: what the companion found (your AH invoices or config), else 5%.
-function K.Cut()
-	local P = Data()
-	local n = P and type(P.p) == "table" and tonumber(P.p[K.BASE])
-	if n and n >= 0 and n < 5000 then return n / 10000 end
+---------------------------------------------------------------------------
+-- Prices: Goonberg Terminal (GPL-2, a separate addon). We only call its public global; none of its code is here.
+---------------------------------------------------------------------------
+
+-- Goonberg's global when the addon is loaded, else nil (then the profession window shows nothing of ours).
+function K.Goonberg()
+	local loaded
+	if Fn("C_AddOns.IsAddOnLoaded") then
+		local loadedOrLoading, done = Call("C_AddOns.IsAddOnLoaded", K.GOONBERG)
+		loaded = Clean(done)
+		if loaded == nil then loaded = Clean(loadedOrLoading) end
+	else
+		loaded = Clean((Call("IsAddOnLoaded", K.GOONBERG)))
+	end
+	local G = rawget(_G, "GoonbergTerminal")
+	if loaded and type(G) == "table" then return G end
+	return nil
+end
+
+-- One Goonberg price in copper, or nil. Raw pcall: an error inside another addon is "no price", not our error.
+local function gprice(G, method, itemID)
+	local ok, v = pcall(function() return G[method](G, itemID) end)
+	if not ok then return nil end
+	v = tonumber(Clean(v))
+	if not v or v ~= v or v <= 0 or v >= 1e11 then return nil end
+	return math.floor(v + 0.5)
+end
+
+-- Materials: GoonbergTerminal:Price(itemID), its market price (the cheapest listings right now). You buy materials
+-- today, at today's listings, which is also the number Goonberg's own crafting tab buys them at (its reagent price is
+-- the cheaper of a vendor and the AH market). ValuePrice would be wrong here: it caps the price at the item's usual
+-- price, and nobody sells to you at the usual price after a jump.
+function K.BuyPrice(itemID, G)
+	G = G or K.Goonberg()
+	if not G or type(itemID) ~= "number" then return nil end
+	return gprice(G, "Price", itemID)
+end
+
+-- The crafted item: GoonbergTerminal:ValuePrice(itemID), what one is worth when you own it: never above the market
+-- price, and capped at its usual price (recent median), so one silly listing on a thin market can't turn a craft into
+-- "profit". Selling means matching listings, so the lower, steadier number is the honest one.
+function K.SellPrice(itemID, G)
+	G = G or K.Goonberg()
+	if not G or type(itemID) ~= "number" then return nil end
+	return gprice(G, "ValuePrice", itemID)
+end
+
+-- The AH's cut of a sale: Goonberg's own rate for the market it prices (5% faction AH, 15% neutral), else 5%.
+function K.Cut(G)
+	G = G or K.Goonberg()
+	if G then
+		local ok, r = pcall(function() return G:CutRate() end)
+		r = ok and tonumber(Clean(r)) or nil
+		if r and r >= 0 and r < 0.5 then return r end
+	end
 	return K.DEFAULT_CUT
 end
 
-local function parseMats(list)
-	local mats = {}
-	for id, n in tostring(list or ""):gmatch("(%d+):(%d+)") do
-		if #mats < MAX_MATS then mats[#mats + 1] = { tonumber(id), tonumber(n) } end
+-- Vendor prices: what your characters saw at a vendor (merchant capture: unlimited stock, money only; the cheapest
+-- wins), else the shipped list price (VendorPrices.lua, game data). Same rule as the companion's `craft --profit`.
+local seenIndex, seenSig = {}, nil
+local function seenVendorPrices()
+	local db = FS.db or ForeverScribeDB
+	local chars = type(db) == "table" and type(db.chars) == "table" and db.chars or {}
+	local sig = {}
+	for k, c in pairs(chars) do
+		local v = type(c) == "table" and c.vendors
+		if type(v) == "table" then sig[#sig + 1] = tostring(k) .. ":" .. tostring(v.capturedAt) end
 	end
-	return mats
-end
-
--- {product, qty, cost, sells, mats = {{itemID, n}, ...}, pre = true} from the price file, or nil.
-function K.FromFile(recipeID)
-	local P = Data()
-	if not P or type(P.p) ~= "table" or type(recipeID) ~= "number" or recipeID <= 0 then return nil end
-	local r = memo[recipeID]
-	if r == nil then
-		r = false
-		local s = P.p[K.BASE + recipeID]
-		if type(s) == "string" and #s < 300 then
-			local prod, qty, cost, sells, list = s:match("^(%d*),(%d+),(%d*),(%d*);([%d:,]*)$")
-			if qty then
-				r = { product = tonumber(prod), qty = math.max(1, tonumber(qty) or 1), cost = tonumber(cost),
-					sells = tonumber(sells), mats = parseMats(list), pre = true }
+	table.sort(sig)
+	sig = table.concat(sig, "|")
+	if sig == seenSig then return seenIndex end
+	seenIndex, seenSig = {}, sig
+	for _, c in pairs(chars) do
+		local npcs = type(c) == "table" and type(c.vendors) == "table" and c.vendors.npcs
+		for _, npc in pairs(type(npcs) == "table" and npcs or {}) do
+			for _, it in ipairs(type(npc) == "table" and type(npc.items) == "table" and npc.items or {}) do
+				local id, price = type(it) == "table" and tonumber(it.itemID), type(it) == "table" and tonumber(it.price)
+				if id and price and price > 0 and it.limited == nil and it.cost == nil and it.currencyID == nil then
+					local unit = math.ceil(price / math.max(1, tonumber(it.stack) or 1))
+					if not seenIndex[id] or unit < seenIndex[id] then seenIndex[id] = unit end
+				end
 			end
 		end
-		memo[recipeID] = r
 	end
-	return r or nil
+	return seenIndex
 end
 
--- The same from the client's recipe schematic (recipes learned since the companion last wrote the file).
+function K.VendorPrice(itemID)
+	if type(itemID) ~= "number" then return nil end
+	local seen = seenVendorPrices()[itemID]
+	if seen then return seen, "seen" end
+	local list = type(FS.VendorPrices) == "table" and tonumber(FS.VendorPrices[itemID])
+	if list and list > 0 then return list, "list" end
+	return nil
+end
+
+-- The cheaper way to get one unit of a material: (copper, "vendor" | "AH"), or nil when neither has a price.
+function K.Unit(itemID, G)
+	local v, ah = K.VendorPrice(itemID), K.BuyPrice(itemID, G)
+	if v and (not ah or v <= ah) then return v, "vendor" end
+	if ah then return ah, "AH" end
+	return nil
+end
+
+---------------------------------------------------------------------------
+-- The recipe (client data)
+---------------------------------------------------------------------------
+
+-- {product, qty, mats = {{itemID, n}, ...}} from the client's recipe schematic, or nil.
 function K.FromSchematic(recipeID)
 	local s = Call("C_TradeSkillUI.GetRecipeSchematic", recipeID, false)
 	if type(s) ~= "table" then return nil end
@@ -108,30 +189,28 @@ end
 function K.Recipe(recipeID)
 	recipeID = tonumber(Clean(recipeID))
 	if not recipeID then return nil end
-	return K.FromFile(recipeID) or K.FromSchematic(recipeID)
+	return K.FromSchematic(recipeID)
 end
 
 -- Numbers for one craft. ctx.bop = the crafted item binds when picked up (can't be listed).
--- Returns { cost, sells, fee, cut, profit, qty, missing = n } with nil for anything that can't be calculated.
+-- Returns { cost, sells, fee, cut, profit, qty, missing = n, mats = {{itemID, n, unit, source}} } with nil for
+-- anything that can't be calculated; nil when Goonberg Terminal isn't loaded.
 function K.Evaluate(rec, ctx)
 	ctx = ctx or {}
+	local G = ctx.goonberg or K.Goonberg()
+	if not G or not rec then return nil end
 	local out = { mats = {}, missing = 0, qty = rec.qty or 1 }
 	local sum = 0
 	for _, m in ipairs(rec.mats or {}) do
-		local unit, src = T.Unit(m[1])
+		local unit, src = K.Unit(m[1], G)
 		out.mats[#out.mats + 1] = { m[1], m[2], unit, src }
 		if unit then sum = sum + unit * m[2] else out.missing = out.missing + 1 end
 	end
-	if rec.pre then
-		out.cost, out.sells = rec.cost, rec.sells
-	else
-		out.cost = (#out.mats > 0 and out.missing == 0) and sum or nil
-		local row = rec.product and T.Row(rec.product)
-		out.sells = row and row.median * out.qty or nil
-	end
-	if ctx.bop then out.sells = nil end
+	out.cost = (#out.mats > 0 and out.missing == 0) and sum or nil
+	local each = rec.product and not ctx.bop and K.SellPrice(rec.product, G) or nil
+	out.sells = each and each * out.qty or nil
 	if out.sells then
-		out.cut = K.Cut()
+		out.cut = K.Cut(G)
 		out.fee = math.floor(out.sells * out.cut + 0.5)
 		if out.cost then out.profit = out.sells - out.fee - out.cost end
 	end
@@ -144,20 +223,20 @@ local function pctText(cut)
 end
 
 local function Signed(c)
-	if c < 0 then return color(BAD, "-" .. T.Money(-c)) end
-	if c > 0 then return color(GOOD, "+" .. T.Money(c)) end
-	return T.Money(0)
+	if c < 0 then return color(BAD, "-" .. K.Money(-c)) end
+	if c > 0 then return color(GOOD, "+" .. K.Money(c)) end
+	return K.Money(0)
 end
 
--- The lines for the detail pane: { {label, value, note}, ... }, only the ones that can be calculated (maybe none).
--- ctx.bop = the crafted item binds when picked up.
+-- The lines for the detail pane: { {label, value, note}, ... }, only the ones that can be calculated (maybe none);
+-- nil without Goonberg Terminal. ctx.bop = the crafted item binds when picked up.
 function K.Rows(rec, ctx)
-	if not Data() or not rec then return nil end
-	local e = K.Evaluate(rec, ctx)
+	local e = rec and K.Evaluate(rec, ctx)
+	if not e then return nil end
 	local out = {}
-	if e.cost then out[#out + 1] = { "Cost to craft:", T.Money(e.cost) } end
+	if e.cost then out[#out + 1] = { "Cost to craft:", K.Money(e.cost) } end
 	if e.sells then
-		out[#out + 1] = { e.qty > 1 and ("Sells for (makes " .. e.qty .. "):") or "Sells for:", T.Money(e.sells) }
+		out[#out + 1] = { e.qty > 1 and ("Sells for (makes " .. e.qty .. "):") or "Sells for:", K.Money(e.sells) }
 	end
 	if e.profit then out[#out + 1] = { "Profit:", Signed(e.profit), "after " .. pctText(e.cut) .. " AH cut" } end
 	return out
@@ -319,11 +398,16 @@ function K.HideNumbers()
 	if box then box.rid = nil; Try(box.Hide, box) end
 end
 
--- Draw (or refresh the place of) the numbers for recipeID in the window's form.
+-- Draw (or refresh the place of) the numbers for recipeID in the window's form. Prices are re-read every few seconds
+-- while the same recipe stays selected (Goonberg's prices move when it scans the auction house).
+K.REFRESH = 5
+local function clock() return tonumber((Try(GetTime))) or 0 end
 function K.ShowNumbers(rid, pf, form)
 	local f = Box()
 	if not f then return end
-	if f.rid ~= rid then
+	local t = clock()
+	if f.rid ~= rid or t - (f.at or 0) >= K.REFRESH or t < (f.at or 0) then
+		f.at = t
 		local rec = K.Recipe(rid)
 		local rows = rec and K.Rows(rec, { bop = BindsOnPickup(rec.product) })
 		if not rows or #rows == 0 then f.rid = rid; f.empty = true; return Try(f.Hide, f) end
@@ -445,17 +529,38 @@ function K.Hook()
 	return true
 end
 
+local function goonbergLoaded()
+	local a, b = Call("C_AddOns.IsAddOnLoaded", K.GOONBERG)
+	if a == nil and b == nil then a = Call("IsAddOnLoaded", K.GOONBERG) end
+	return tostring(Clean(b) or Clean(a) or false), tostring(type(rawget(_G, "GoonbergTerminal")) == "table")
+end
+
 function K.Debug()
 	local P = FS.Print or print
 	local pf, page, form = Window()
+	local loaded, global = goonbergLoaded()
+	local G = K.Goonberg()
+	P(("craftdebug: goonberg loaded=%s global=%s usable=%s cut=%s"):format(loaded, global, tostring(G ~= nil),
+		pctText(K.Cut(G))))
 	P(("craftdebug: window=%s page=%s form=%s formShown=%s loaded=%s tradeOpen=%s enabled=%s"):format(
 		tostring(pf ~= nil), tostring(page and shown(page)), tostring(form ~= nil), tostring(form and shown(form)),
 		tostring(ProfessionLoaded()), tostring(K.tradeOpen), tostring(K.Enabled())))
 	local rid = form and Selected(form)
 	local rec = rid and K.Recipe(rid)
-	local rows = rec and K.Rows(rec, { bop = BindsOnPickup(rec.product) })
-	P(("craftdebug: recipe=%s inPriceFile=%s rows=%s prices=%s"):format(tostring(rid), tostring(rec ~= nil),
-		tostring(rows and #rows), tostring(Data() ~= nil)))
+	local e = rec and G and K.Evaluate(rec, { goonberg = G, bop = BindsOnPickup(rec.product) })
+	local rows = rec and K.Rows(rec, { goonberg = G, bop = BindsOnPickup(rec.product) })
+	P(("craftdebug: recipe=%s schematic=%s product=%s x%s rows=%s"):format(tostring(rid), tostring(rec ~= nil),
+		tostring(rec and rec.product), tostring(rec and rec.qty), tostring(rows and #rows)))
+	if e then
+		local found, parts = 0, {}
+		for _, m in ipairs(e.mats) do
+			if m[3] then found = found + 1 end
+			parts[#parts + 1] = ("%s x%s=%s"):format(tostring(m[1]), tostring(m[2]), m[3] and (m[3] .. "c " .. m[4]) or "no price")
+		end
+		P(("craftdebug: reagents priced %d/%d: %s"):format(found, #e.mats, table.concat(parts, ", ")))
+		P(("craftdebug: product %s sells=%s cost=%s profit=%s"):format(tostring(rec.product), tostring(e.sells),
+			tostring(e.cost), tostring(e.profit)))
+	end
 	local b = box
 	if b then
 		local d = b.dbg or {}
@@ -479,7 +584,7 @@ end
 
 function K.Apply()
 	if K.Enabled() then
-		if box then box.rid = nil end
+		if box then box.rid, box.at = nil, nil end
 		pcall(K.Update, 0)
 	else pcall(K.HideAll) end
 end
@@ -491,8 +596,8 @@ function K.Command(arg)
 	if db and db.settings and (arg == "on" or arg == "off") then db.settings.craftprices = arg end
 	K.Apply()
 	FS.Print("craft cost & profit in the profession window " .. (K.Enabled() and "on" or "off") .. ". /scribe craftprices on|off")
-	if K.Enabled() and not (T and T.Data and T.Data()) then
-		FS.Print("no prices loaded yet: your agent writes them with `foreverscribe prices write`; then /reload.")
+	if K.Enabled() and not K.Goonberg() then
+		FS.Print("prices come from the Goonberg Terminal addon: install and enable it to see them.")
 	end
 end
 

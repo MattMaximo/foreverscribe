@@ -1,9 +1,0 @@
-## Interface: 16001
-## Title: ForeverScribe · AH prices
-## Notes: Auction prices your agent sends. Leave it enabled.
-## Author: ForeverScribe contributors
-## Version: 0.10.1
-## IconTexture: Interface\ICONS\INV_Scroll_04
-## Group: ForeverScribe
-
-Prices.lua

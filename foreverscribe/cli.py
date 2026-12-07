@@ -162,12 +162,18 @@ def cmd_quest(args, con, cfg):
 def cmd_equipment(args, con, cfg):
     r = Q.equipment(con, _char(args, con))
     lines = ["captured %s" % r["captured_at"]]
+    du = r.get("durability")
+    if du:
+        lines.append("durability: lowest %s%%, average %s%%%s" % (du["lowest_pct"], du["average_pct"],
+                                                                  ", %d BROKEN" % du["broken"] if du["broken"] else ""))
     for e in r["equipped"]:
         stats = ", ".join("%s %s" % (k.replace("ITEM_MOD_", "").replace("_SHORT", "").lower(), v) for k, v in sorted(e["stats"].items()))
         lines.append("%-9s %s (ilvl %s, %s%s)%s%s" % (e["slot"], e["name"], e["ilvl"], e["quality"],
                                                     ", " + e["type"] if e.get("type") else "",
                                                     "  [" + stats + "]" if stats else "",
                                                     "  dur " + e["durability"] if e.get("durability") else ""))
+    if r.get("bags"):
+        lines.append("bags: " + ", ".join("%s (%s slots)" % (b.get("name") or b.get("itemID"), b.get("slots")) for b in r["bags"]))
     out(args, r, "\n".join(lines))
 
 
@@ -345,7 +351,36 @@ def cmd_stats(args, con, cfg):
     r = Q.stats(con, _char(args, con))
     if _unavailable(args, r):
         return
-    out(args, r, json.dumps(r, indent=2, ensure_ascii=False) if not args.json else None)
+    out(args, r, Q.render_stats(r))
+
+
+def cmd_buffs(args, con, cfg):
+    r = Q.buffs(con, _char(args, con))
+    if _unavailable(args, r):
+        return
+    lines = ["captured %s (%s ago)" % (r["captured_at"], r.get("captured_age") or "?")]
+    lines.append("Buffs (%d): %s" % (len(r["buffs"]), "; ".join(Q.aura_text(a) for a in r["buffs"]) or "none"))
+    lines.append("Debuffs (%d): %s" % (len(r["debuffs"]), "; ".join(Q.aura_text(a) for a in r["debuffs"]) or "none"))
+    out(args, r, "\n".join(lines))
+
+
+def cmd_pet(args, con, cfg):
+    r = Q.pet(con, _char(args, con))
+    if _unavailable(args, r):
+        return
+    head = "%s: level %s %s%s" % (r.get("name") or "?", r.get("level") or "?", r.get("family") or r.get("type") or "pet",
+                                  "" if r.get("active", True) else " (not out at the last snapshot; last seen)")
+    lines = ["captured %s" % r["captured_at"], head]
+    bits = ["%s %s" % (k.replace("_", " "), r[k]) for k in ("health", "power", "xp", "happiness", "loyalty",
+                                                            "attack_power", "armor") if r.get(k) is not None]
+    if bits:
+        lines.append(", ".join(bits))
+    if r.get("training_points"):
+        tp = r["training_points"]
+        lines.append("training points %s of %s used" % (tp.get("used"), tp.get("total")))
+    if r.get("diet"):
+        lines.append("eats: " + ", ".join(r["diet"]))
+    out(args, r, "\n".join(lines))
 
 
 def cmd_currencies(args, con, cfg):
@@ -479,7 +514,7 @@ COMMANDS = {
     "inventory": cmd_inventory, "professions": cmd_professions, "flightpaths": cmd_flightpaths,
     "dungeons": cmd_dungeons, "history": cmd_history, "compare": cmd_compare, "export": cmd_export,
     "reputation": cmd_reputation, "talents": cmd_talents, "explored": cmd_explored, "achievements": cmd_achievements,
-    "collections": cmd_collections, "stats": cmd_stats, "currencies": cmd_currencies, "lockouts": cmd_lockouts,
+    "collections": cmd_collections, "stats": cmd_stats, "buffs": cmd_buffs, "pet": cmd_pet, "currencies": cmd_currencies, "lockouts": cmd_lockouts,
     "mail": cmd_mail, "everything": cmd_everything, "dump": cmd_everything,
     "auctions": cmd_auctions, "vendor": cmd_vendor, "cold": cmd_cold, "files": cmd_files, "guide": cmd_guide,
 }
@@ -502,8 +537,7 @@ EPILOG = """more commands:
   gear | rate <ids> | craft <ids> | aca | page <path>   Wowhead Forever, judged for the character
   craft --profit [profession]           most profitable known recipes now: cost, sells for, profit after the AH cut
   wowhead <item|npc|quest|zone|spell|vendor|import-page|weights> ...   (see `foreverscribe wowhead`)
-  ah <item> [...]                       auction-house prices (off unless enabled in config)
-  prices write|status|watch             AH prices into the game's item tooltips (addon 0.6+, needs [ah] on)
+  ah <item> [...]                       auction-house prices for the agent (off unless enabled in config)
   version"""
 
 
@@ -530,7 +564,7 @@ def build_parser():
     e.add_argument("--limit", type=int, default=30)
     e.add_argument("--type", action="append", help="filter by event type (repeatable)")
     sub.add_parser("quest", help="quest status by id or name").add_argument("term", nargs="+")
-    sub.add_parser("equipment", help="equipped gear with stats")
+    sub.add_parser("equipment", help="equipped gear with stats, durability, equipped bags")
     sub.add_parser("inventory", help="bags + bank").add_argument("search", nargs="?")
     sub.add_parser("professions", help="profession skills").add_argument("--recipes", action="store_true")
     sub.add_parser("flightpaths", help="known flight paths")
@@ -547,7 +581,9 @@ def build_parser():
     a.add_argument("--search")
     a.add_argument("--limit", type=int, default=200)
     sub.add_parser("collections", help="mounts, pets, toys, titles")
-    sub.add_parser("stats", help="character sheet stats, durability, buffs, PvP, guild")
+    sub.add_parser("stats", help="character sheet, full breakdown (AP/armor parts, weapon damage, ratings, regen, speed)")
+    sub.add_parser("buffs", help="buffs and debuffs at the last snapshot: stacks, time left")
+    sub.add_parser("pet", help="active hunter/warlock pet: level, xp, happiness, loyalty, training points, diet")
     sub.add_parser("currencies", help="currencies and tokens")
     sub.add_parser("lockouts", help="saved instances / raid lockouts")
     sub.add_parser("mail", help="new-mail flag + mailbox (incl. AH invoices) from the last visit")
@@ -584,9 +620,10 @@ def run_tool(argv):
     if cmd == "route":
         from . import routes
         return routes.main(rest)
-    if cmd == "prices":
-        from . import prices
-        return prices.main(rest)
+    if cmd == "prices":  # retired in 0.11
+        print("`foreverscribe prices` was retired in 0.11: in game, AH prices come from the Goonberg Terminal addon. "
+              "For the agent: `foreverscribe ah <item>` and `foreverscribe craft --profit` still work.")
+        return 2
     if cmd == "correction":
         from . import upstream
         return upstream.main(rest)

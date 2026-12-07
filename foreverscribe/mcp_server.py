@@ -58,7 +58,8 @@ TOOLS = {
     "characters": ("Characters with telemetry.", _obj(), lambda a: ["characters"]),
     "quest": ("Quest status by id or name (in log with objectives, completed, or never seen).",
               _obj({"term": _s("quest id or part of the title")}, ["term"]), lambda a: ["quest", str(a["term"])]),
-    "equipment": ("Equipped gear with item level, stats and durability.", _obj(), lambda a: ["equipment"]),
+    "equipment": ("Equipped gear with item level, stats and durability (lowest/average), plus the equipped bags.", _obj(),
+                  lambda a: ["equipment"]),
     "inventory": ("Bags and bank contents, optionally filtered.", _obj({"search": _s("item name filter")}),
                   lambda a: ["inventory"] + ([a["search"]] if a.get("search") else [])),
     "professions": ("Profession skill levels; with recipes=true, known recipes with difficulty and craftable count.",
@@ -72,7 +73,13 @@ TOOLS = {
                      _obj({"which": {"type": "string", "enum": ["all", "done", "todo"]}, "search": _s("name filter")}),
                      lambda a: ["achievements", a.get("which") or "all"] + (["--search", a["search"]] if a.get("search") else [])),
     "collections": ("Mounts, pets, toys, titles.", _obj(), lambda a: ["collections"]),
-    "stats": ("Character sheet stats, durability, buffs, PvP, guild.", _obj(), lambda a: ["stats"]),
+    "stats": ("Character sheet, full breakdown: primary stats (base/buffs), armor and resistances, attack power parts, "
+              "melee/ranged damage and speed, crit/hit/haste, expertise, spell power per school, defense, dodge/parry/"
+              "block/block value, ratings, regen, run speed, durability, PvP, guild.", _obj(), lambda a: ["stats"]),
+    "buffs": ("Buffs and debuffs on the character at the last snapshot: stacks, debuff type, time left.", _obj(),
+              lambda a: ["buffs"]),
+    "pet": ("The character's own active pet (hunter/warlock): level, xp, happiness, loyalty, training points, diet, stats.",
+            _obj(), lambda a: ["pet"]),
     "currencies": ("Currencies and tokens with caps.", _obj(), lambda a: ["currencies"]),
     "lockouts": ("Saved instances and reset times.", _obj(), lambda a: ["lockouts"]),
     "mail": ("New-mail flag (read without opening the mailbox) and the mailbox from the last visit, incl. AH invoices.",
@@ -106,7 +113,8 @@ TOOLS = {
                      "(orange/yellow/green raise the skill, gray doesn't), cost to craft (AH typical price, or the vendor's "
                      "price where cheaper), sells for (crafted item's AH typical x number made), and profit after the AH "
                      "cut. Recipes it can't price are listed with the reason (bind on pickup, no listings, a material with "
-                     "no price); never guess those numbers. Needs [ah] prices on.",
+                     "no price); never guess those numbers. Needs [ah] prices on (agent-side wow.gg data; in game the "
+                     "profession window uses the Goonberg Terminal addon's prices instead).",
                      _obj({"profession": _s("e.g. Tailoring, Cooking (default: all)"),
                            "limit": {"type": "integer", "description": "how many to list (default 15)"}}),
                      lambda a: ["craft", "--profit"] + ([str(a["profession"])] if a.get("profession") else [])

@@ -2,7 +2,7 @@
 ## Title: ForeverScribe · Live (optional)
 ## Notes: Optional live event strip (/scribe live on). Off until you turn it on.
 ## Author: ForeverScribe contributors (pixel codec from chelinho139/wow-ai, MIT)
-## Version: 0.3.0
+## Version: 0.11.0
 ## IconTexture: Interface\ICONS\INV_Scroll_04
 ## Group: ForeverScribe
 ## Dependencies: ForeverScribe

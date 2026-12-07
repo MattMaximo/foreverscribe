@@ -8,7 +8,7 @@
 #   (--pair and --folder can be combined: push first, the folder is a backup)
 # Options: --wow-dir DIR   --remind MINUTES (save reminder, 0 = off)   --extra "ForeverForge*.lua Polestar.lua ..."
 #          --live (also the optional ForeverScribe_Live pixel strip; --no-live removes it)   --dry-run (show, change nothing)
-# Touches only: Interface/AddOns/ForeverScribe(_Prices, _Route01-03, _Live with --live), ~/Library/Application Support/ForeverScribe/,
+# Touches only: Interface/AddOns/ForeverScribe(_Route01-03, _Live with --live; removes the retired _Prices), ~/Library/Application Support/ForeverScribe/,
 #   ~/Library/LaunchAgents/io.foreverscribe.sync.plist. Undo everything with ./uninstall.sh.
 set -euo pipefail
 
@@ -21,9 +21,10 @@ LABEL="io.foreverscribe.sync"
 PLIST="$AGENTS/$LABEL.plist"
 LAUNCHCTL="${LAUNCHCTL:-launchctl}"
 DRY=0; ADDON_ONLY=0; PAIR=""; FOLDER=""; REMIND=""; EXTRA="ForeverForge*.lua Polestar.lua"
-ADDON_DIRS="ForeverScribe ForeverScribe_Prices ForeverScribe_Route01 ForeverScribe_Route02 ForeverScribe_Route03"
-# folders older kits installed that 0.10 no longer uses (removed again only when this installer put them there)
-RETIRED="ForeverScribe_Route04 ForeverScribe_Route05 ForeverScribe_Route06 ForeverScribe_Route07 ForeverScribe_Route08 ForeverScribe_Route09 ForeverScribe_Route10"
+ADDON_DIRS="ForeverScribe ForeverScribe_Route01 ForeverScribe_Route02 ForeverScribe_Route03"
+# folders older kits installed that this version no longer uses (removed again only when this installer put them
+# there; ForeverScribe_Prices, the AH price file retired in 0.11, also when its TOC shows it is ours)
+RETIRED="ForeverScribe_Prices ForeverScribe_Route04 ForeverScribe_Route05 ForeverScribe_Route06 ForeverScribe_Route07 ForeverScribe_Route08 ForeverScribe_Route09 ForeverScribe_Route10"
 LIVE=""   # "" = keep an earlier --live choice, 1 = --live, 0 = --no-live
 
 say() { printf '%s\n' "$*"; }
@@ -91,21 +92,13 @@ fi
 TS="$(date +%Y%m%d-%H%M%S)"
 run mkdir -p "$SUPPORT"
 MANIFEST="$SUPPORT/install-manifest.txt"
-[ $DRY -eq 0 ] && { echo "installed_at=$TS"; echo "wow_dir=$WOW_DIR"; echo "version=0.10.1"; [ "$LIVE" = 1 ] && echo "live=1"; true; } > "$MANIFEST.new"
+[ $DRY -eq 0 ] && { echo "installed_at=$TS"; echo "wow_dir=$WOW_DIR"; echo "version=0.11.0"; [ "$LIVE" = 1 ] && echo "live=1"; true; } > "$MANIFEST.new"
 
 # A new pairing (other receiver, relay channel or transport) must get every file once, even ones unchanged since
 # they were delivered somewhere else: forget what was "already pushed".
 if [ -n "$PAIR" ] && [ -d "$SUPPORT/pushed" ]; then run rm -rf "$SUPPORT/pushed"; say "   new pairing: every file is sent once again"; fi
 
 say "1) Addon -> $ADDONS"
-# Prices your agent already delivered stay in place: the kit's Prices.lua is empty, and replacing a filled one meant
-# "no prices" in game until the sync agent fetched them again. Only a file that looks like ours is kept.
-KEPT_PRICES=""
-if [ -f "$ADDONS/ForeverScribe_Prices/Prices.lua" ] && head -c 200 "$ADDONS/ForeverScribe_Prices/Prices.lua" | grep -q '^-- ForeverScribe prices' \
-	&& grep -q '^ForeverScribe_PriceData = {$' "$ADDONS/ForeverScribe_Prices/Prices.lua"; then
-	KEPT_PRICES="$SUPPORT/.Prices.lua.keep"
-	run cp "$ADDONS/ForeverScribe_Prices/Prices.lua" "$KEPT_PRICES"
-fi
 for d in $ADDON_DIRS; do
 	if [ -e "$ADDONS/$d" ]; then
 		if [ -f "$SUPPORT/installed-$d" ]; then
@@ -118,18 +111,17 @@ for d in $ADDON_DIRS; do
 		fi
 	fi
 	run cp -R "$(src_of "$d")" "$ADDONS/$d"
-	if [ "$d" = ForeverScribe_Prices ] && [ -n "$KEPT_PRICES" ]; then
-		run mv -f "$KEPT_PRICES" "$ADDONS/$d/Prices.lua"; say "   kept the AH prices already delivered"
-	fi
 	run touch "$SUPPORT/installed-$d"
 	[ $DRY -eq 0 ] && echo "addon=$ADDONS/$d" >> "$MANIFEST.new"
 done
-for d in $RETIRED; do   # only folders an earlier run of this installer put there
-	if [ -f "$SUPPORT/installed-$d" ]; then
+ours() { [ -f "$SUPPORT/installed-$1" ] || { [ "$1" = ForeverScribe_Prices ] && grep -q '^## Title: ForeverScribe' "$ADDONS/$1/$1.toc" 2>/dev/null; }; }
+for d in $RETIRED; do   # only folders an earlier run of this installer (or an older ForeverScribe kit) put there
+	if ours "$d"; then
 		if [ -d "$ADDONS/$d" ]; then run rm -rf "$ADDONS/$d"; say "   removed $d (not used by this version)"; fi
 		run rm -f "$SUPPORT/installed-$d"
 	fi
 done
+run rm -f "$SUPPORT/prices-checked" "$SUPPORT/.Prices.lua.keep"   # 0.11: no price file any more
 if [ -n "$REMIND" ]; then
 	say "   save reminder: every $REMIND min without a /reload"
 	if [ $DRY -eq 0 ]; then
@@ -158,7 +150,6 @@ if [ $ADDON_ONLY -eq 1 ]; then
 fi
 
 say "2) Sync agent -> $SUPPORT"
-run rm -f "$SUPPORT/prices-checked"   # fetch prices on the first run
 run cp "$KIT/installers/macos/foreverscribe-sync.sh" "$SUPPORT/foreverscribe-sync.sh" 2>/dev/null || run cp "$HERE/foreverscribe-sync.sh" "$SUPPORT/foreverscribe-sync.sh"
 run chmod 755 "$SUPPORT/foreverscribe-sync.sh"
 if [ "$LIVE" = 1 ]; then
@@ -194,10 +185,10 @@ run mkdir -p "$AGENTS"
 # now, plus the Account folder itself (new accounts / first save).
 WATCH="		<string>$WOW_DIR/WTF/Account</string>"
 if [ -n "$FOLDER" ]; then  # routes the agent writes into the synced folder (foreverscribe route write)
-	run mkdir -p "$FOLDER/_route" "$FOLDER/_prices"
+	run mkdir -p "$FOLDER/_route"
+	if [ -f "$FOLDER/_prices/Prices.lua" ]; then run rm -f "$FOLDER/_prices/Prices.lua"; run rmdir "$FOLDER/_prices" 2>/dev/null || true; fi
 	WATCH="$WATCH
-		<string>$FOLDER/_route</string>
-		<string>$FOLDER/_prices</string>"
+		<string>$FOLDER/_route</string>"
 fi
 shopt -s nullglob
 for sv in "$WOW_DIR"/WTF/Account/*/SavedVariables; do
@@ -266,5 +257,5 @@ say ""
 say "Done. Next: fully quit and restart WoW, check 'ForeverScribe' is enabled at character select,"
 say "log in, type /scribe status, then /reload. Within a minute your agent sees it ('foreverscribe summary')."
 say "Routes: when your agent writes one, press /fs go (bind it under Keybindings > AddOns > ForeverScribe)."
-say "AH prices: if your agent has them on, item tooltips show them after the next login or /reload (/scribe tooltip)."
+say "Craft profit in the profession window uses the Goonberg Terminal addon's prices when it is installed."
 say "Undo everything with ./uninstall.sh"

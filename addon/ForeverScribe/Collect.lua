@@ -23,7 +23,7 @@ C.PVP_RANK_FACTION = 2800
 -- Budgets that keep ForeverScribe.lua small (see tests "size bound").
 C.CAP = {
 	factions = 400, nodes = 700, achievements = 1500, criteriaText = 1500, stats = 500, zones = 250,
-	mounts = 1000, pets = 1000, toys = 1000, currencies = 200, buffs = 40, mail = 50, mailItems = 12,
+	mounts = 1000, pets = 1000, toys = 1000, currencies = 200, buffs = 40, debuffs = 40, mail = 50, mailItems = 12,
 	questTitles = 3000, lockouts = 60,
 }
 
@@ -671,32 +671,128 @@ function C.Stats()
 	s.block = round(num((Call("GetBlockChance"))))
 	local dbase, dmod = Call("UnitDefenseSkill", "player")
 	if num(dbase) then s.defense = num(dbase) + (num(dmod) or 0) end
-	local avg, avgEq = Call("GetAverageItemLevel")
+	local avg, avgEq, avgPvp = Call("GetAverageItemLevel")
 	s.itemLevel = round(num(avgEq) or num(avg), 1)
+	if num(avg) then s.itemLevelAll = round(num(avg), 1) end
+	if num(avgPvp) and round(num(avgPvp), 1) ~= s.itemLevel then s.itemLevelPvp = round(num(avgPvp), 1) end
+	C.StatsDetail(s)
 	s.capturedAt = now()
 	return s
 end
 
-function C.Buffs()
+-- 0.11: the rest of the character sheet (WoWState parity). Everything Forever's own paper doll reads
+-- (Blizzard_UIPanels_Game/Camelot/PaperDollFrame*.lua), split into its parts. Added to the same `stats` table;
+-- the 0.2 keys above keep their meaning. Not on Forever: spell crit per school (GetSpellCritChance takes no
+-- school there), mastery and versatility (retail), UnitDefense (UnitDefenseSkill instead).
+C.RATINGS = { -- Forever's CR_* constants (Camelot PaperDollFrame.lua); the global wins when the client defines it
+	{ "defense", "CR_DEFENSE_SKILL", 2 }, { "dodge", "CR_DODGE", 3 }, { "parry", "CR_PARRY", 4 }, { "block", "CR_BLOCK", 5 },
+	{ "hitMelee", "CR_HIT_MELEE", 6 }, { "hitRanged", "CR_HIT_RANGED", 7 }, { "hitSpell", "CR_HIT_SPELL", 8 },
+	{ "critMelee", "CR_CRIT_MELEE", 9 }, { "critRanged", "CR_CRIT_RANGED", 10 }, { "critSpell", "CR_CRIT_SPELL", 11 },
+	{ "speed", "CR_SPEED", 14 }, { "lifesteal", "CR_LIFESTEAL", 17 }, { "hasteMelee", "CR_HASTE_MELEE", 18 },
+	{ "hasteRanged", "CR_HASTE_RANGED", 19 }, { "hasteSpell", "CR_HASTE_SPELL", 20 }, { "avoidance", "CR_AVOIDANCE", 21 },
+	{ "weaponSkillRanged", "CR_WEAPON_SKILL_RANGED", 23 }, { "expertise", "CR_EXPERTISE", 24 },
+	{ "armorPen", "CR_ARMOR_PENETRATION", 25 },
+}
+
+local function parts3(a, b, c)
+	a = num(a)
+	if not a then return nil end
+	return { base = a, pos = num(b) or 0, neg = num(c) or 0 }
+end
+
+function C.StatsDetail(s)
+	s.healthNow = num((Call("UnitHealth", "player")))
+	if s.powerType then
+		s.powerNow = num((Call("UnitPower", "player", s.powerType)))
+		local _, token = Call("UnitPowerType", "player")
+		s.powerToken = str(token, 20)
+	end
+	for i, k in ipairs(STAT_NAMES) do
+		local p = s.primary and s.primary[k]
+		if p then
+			local _, _, pos, neg = Call("UnitStat", "player", i)
+			p.pos, p.neg = num(pos), num(neg)
+		end
+	end
+	local base, eff, real, bonus = Call("UnitArmor", "player")
+	if num(eff) then s.armorParts = { base = num(base), effective = num(eff), real = num(real), bonus = num(bonus) } end
+	local rp = {}
+	for i, k in pairs(RESIST) do
+		local b, _, e, bon = Call("UnitResistance", "player", i)
+		if num(e) and num(e) ~= 0 then rp[k] = { base = num(b), total = num(e), bonus = num(bon) } end
+	end
+	if next(rp) then s.resistParts = rp end
+	s.attackPowerParts = parts3(Call("UnitAttackPower", "player"))
+	s.rangedAttackPowerParts = parts3(Call("UnitRangedAttackPower", "player"))
+	local mn, mx, omn, omx, pos, neg, pct = Call("UnitDamage", "player")
+	local mhs, ohs = Call("UnitAttackSpeed", "player")
+	if num(mn) then
+		s.melee = { mhMin = round(num(mn), 1), mhMax = round(num(mx), 1), mhSpeed = round(num(mhs)),
+			pos = num(pos), neg = num(neg), pct = round(num(pct), 3) }
+		if num(omx) and num(omx) > 0 then
+			s.melee.ohMin, s.melee.ohMax, s.melee.ohSpeed = round(num(omn), 1), round(num(omx), 1), round(num(ohs))
+		end
+	end
+	local rspeed, rmin, rmax, rpos, rneg, rpct = Call("UnitRangedDamage", "player")
+	if num(rspeed) and num(rspeed) > 0 then
+		s.ranged = { speed = round(num(rspeed)), min = round(num(rmin), 1), max = round(num(rmax), 1),
+			pos = num(rpos), neg = num(rneg), pct = round(num(rpct), 3) }
+	end
+	s.rangedHaste = round(num((Call("GetRangedHaste"))))
+	s.rangedHit = round(num((Call("GetRangedHitModifier"))))
+	s.haste = round(num((Call("GetHaste"))))
+	local emh, eoh, er = Call("GetExpertise")
+	if num(emh) or num(eoh) or num(er) then s.expertise = { mh = round(num(emh)), oh = round(num(eoh)), ranged = round(num(er)) } end
+	s.armorPen = round(num((Call("GetArmorPenetration"))))
+	s.blockValue = num((Call("GetShieldBlock")))
+	local dbase, dmod = Call("UnitDefenseSkill", "player")
+	if num(dbase) then s.defenseParts = { base = num(dbase), mod = num(dmod) or 0 } end
+	local hr, hrc = Call("GetHealthRegen")
+	if num(hr) then s.healthRegen = { out = round(num(hr), 2), combat = round(num(hrc), 2) } end
+	local pr, prc = Call("GetPowerRegen")
+	if num(pr) then s.powerRegen = { base = round(num(pr), 2), casting = round(num(prc), 2) } end
+	local ratings = {}
+	for _, r in ipairs(C.RATINGS) do
+		local id = num(rawget(_G, r[2])) or r[3]
+		local v, b = num((Call("GetCombatRating", id))), num((Call("GetCombatRatingBonus", id)))
+		if (v and v ~= 0) or (b and b ~= 0) then ratings[r[1]] = { rating = v, bonus = round(b) } end
+	end
+	if next(ratings) then s.ratings = ratings end
+	local cur, run, fly, swim = Call("GetUnitSpeed", "player")
+	if num(run) then s.speed = { run = round(num(run)), flight = round(num(fly)), swim = round(num(swim)) } end
+	return s
+end
+
+-- Auras on the player: helpful (buffs) or harmful (debuffs), with stacks and seconds left at capture. Returns a list
+-- (empty = no auras) or nil when the client wouldn't let us read them.
+-- Forever makes auras secret in some states and C_UnitAuras raises instead of returning ("Auras cannot be accessed
+-- when secret while tainted"); that is expected, so a raw pcall stops quietly instead of counting an addon error.
+-- Forever has no UnitAura global (not in its API docs), so C_UnitAuras is the only source.
+function C.Auras(filter)
 	local out = {}
 	local t = num((Call("GetTime"))) or 0
-	for i = 1, C.CAP.buffs do
-		-- Forever makes auras secret in some states and the call raises instead of returning;
-		-- that is expected, so stop quietly instead of counting an addon error.
-		local fn = U.Fn("C_UnitAuras.GetAuraDataByIndex")
-		if not fn then break end
-		local ok, a = pcall(fn, "player", i, "HELPFUL")
-		if not ok or type(a) ~= "table" or U.IsSecret(a) then break end
+	local fn = U.Fn("C_UnitAuras.GetAuraDataByIndex")
+	if not fn then return out end
+	local cap = filter == "HARMFUL" and C.CAP.debuffs or C.CAP.buffs
+	for i = 1, cap do
+		local ok, a = pcall(fn, "player", i, filter)
+		if not ok or U.IsSecret(a) then return nil end -- unreadable right now: the caller keeps the last good list
+		if type(a) ~= "table" then break end
 		local sid, name = num(a.spellId), str(a.name)
 		if sid or name then
 			local exp, dur = num(a.expirationTime), num(a.duration)
-			out[#out + 1] = { s = sid, n = name, st = (num(a.applications) or 0) > 1 and num(a.applications) or nil,
-				rem = (exp and exp > 0) and math.floor(exp - t) or nil, dur = (dur and dur > 0) and dur or nil,
+			local e = { s = sid, n = name, st = (num(a.applications) or 0) > 1 and num(a.applications) or nil,
+				rem = (exp and exp > 0) and math.max(0, math.floor(exp - t)) or nil, dur = (dur and dur > 0) and dur or nil,
 				self = bool(a.isFromPlayerOrPlayerPet) }
+			if filter == "HARMFUL" then e.type = str(a.dispelName, 20) end
+			out[#out + 1] = e
 		end
 	end
 	return out
 end
+
+function C.Buffs() return C.Auras("HELPFUL") end
+function C.Debuffs() return C.Auras("HARMFUL") end
 
 function C.Durability(slotNames)
 	local slots, minPct, sum, n, broken = {}, nil, 0, 0, 0
@@ -713,6 +809,67 @@ function C.Durability(slotNames)
 	end
 	if n == 0 then return nil end
 	return { min = minPct, avg = math.floor(sum / n + 0.5), items = n, broken = broken, damaged = next(slots) and slots or nil, capturedAt = now() }
+end
+
+-- The player's own active pet (hunter, warlock, ...): nil when none is out. Its own name only; never another player's.
+-- GetPetExperience is a global Forever's paper doll calls (Camelot/PaperDollFrame.lua); happiness, loyalty, training
+-- points and diet are C_PetInfo (PetInfoDocumentation.lua).
+function C.Pet()
+	if not Clean((Call("UnitExists", "pet"))) then return nil end
+	local p = { name = str((Call("UnitName", "pet")), 40), level = num((Call("UnitLevel", "pet"))) }
+	p.family = str((Call("UnitCreatureFamily", "pet")), 40)
+	p.type = str((Call("UnitCreatureType", "pet")), 40)
+	p.health = num((Call("UnitHealthMax", "pet")))
+	if not p.health or p.health <= 0 then return nil end -- not loaded yet / teardown
+	local ptype = num((Call("UnitPowerType", "pet")))
+	p.power, p.powerType = num((Call("UnitPowerMax", "pet", ptype))), ptype
+	local xp, xpMax = Call("GetPetExperience")
+	if num(xpMax) and num(xpMax) > 0 then p.xp, p.xpMax = num(xp), num(xpMax) end
+	local happy, dmgPct, loyRate = Call("C_PetInfo.GetPetHappiness")
+	if num(happy) then p.happiness, p.damagePct, p.loyaltyRate = num(happy), num(dmgPct), num(loyRate) end
+	p.loyalty = str((Call("C_PetInfo.GetPetLoyalty")), 40)
+	local tp, used = Call("C_PetInfo.GetPetTrainingPoints")
+	if num(tp) and num(tp) > 0 then p.trainingPoints = { total = num(tp), used = num(used) } end
+	local food = Call("C_PetInfo.GetPetFoodTypes")
+	if type(food) == "table" then
+		local diet = {}
+		for _, f in ipairs(food) do diet[#diet + 1] = str(f, 30) end
+		if #diet > 0 then p.diet = diet end
+	end
+	local ap, apPos, apNeg = Call("UnitAttackPower", "pet")
+	if num(ap) then p.attackPower = num(ap) + (num(apPos) or 0) + (num(apNeg) or 0) end
+	local _, armor = Call("UnitArmor", "pet")
+	p.armor = num(armor)
+	local mn, mx = Call("UnitDamage", "pet")
+	if num(mn) then p.damage = { round(num(mn), 1), round(num(mx), 1) } end
+	p.attackSpeed = round(num((Call("UnitAttackSpeed", "pet"))))
+	local prim = {}
+	for i, k in ipairs(STAT_NAMES) do
+		local _, e = Call("UnitStat", "pet", i)
+		if num(e) then prim[k] = num(e) end
+	end
+	if next(prim) then p.primary = prim end
+	p.capturedAt = now()
+	return p
+end
+
+-- The bags themselves (bag slots 1-4 and the reagent bag): which bag, its size. nil on an empty read.
+function C.BagContainers(bagIDs)
+	local out, n = {}, 0
+	for _, bag in ipairs(bagIDs or {}) do
+		if bag and bag > 0 then
+			local inv = num((Call("C_Container.ContainerIDToInventoryID", bag)))
+			local link = inv and Clean((Call("GetInventoryItemLink", "player", inv)))
+			local id, _, lname = U.ParseItemLink(link)
+			local size = num((Call("C_Container.GetContainerNumSlots", bag))) or 0
+			if id or size > 0 then
+				out[tostring(bag)] = { itemID = id, name = str((Call("C_Container.GetBagName", bag)), 80) or lname, slots = size }
+				n = n + 1
+			end
+		end
+	end
+	if n == 0 then return nil end
+	return out
 end
 
 ---------------------------------------------------------------------------

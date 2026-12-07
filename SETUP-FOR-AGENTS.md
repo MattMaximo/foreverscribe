@@ -23,7 +23,8 @@ Relay invite code (from whoever shared this)? If no invite: same home network, o
 | Elsewhere, shared folder | `FS setup --mode folder --folder "<path here>"` |
 
 Own relay instead: `docs/RELAY.md`. Never create cloud accounts or spend money for the user.
-AH prices are opt-in (`config.example.toml` `[ah]`, `docs/PRICES.md`).
+AH prices for the agent are opt-in (`config.example.toml` `[ah]`, `docs/PRICES.md`); in game, profession profit
+uses the Goonberg Terminal addon's prices when the user has it.
 
 ## 4. Game computer (other-computer cases)
 Give the user the zip for their OS from https://github.com/MattMaximo/foreverscribe/releases/latest and ONE line,
@@ -31,7 +32,7 @@ run inside the unzipped folder:
 - Windows (PowerShell): `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Pair <fs2 code>` (folder: `-Folder "<path there>"`)
 - macOS (Terminal): `./install.sh --pair <fs2 code>` (folder: `--folder "<path there>"`)
 
-Then tell them: "Restart WoW, tick ForeverScribe and ForeverScribe prices under AddOns, log in, /reload."
+Then tell them: "Restart WoW, tick ForeverScribe under AddOns, log in, /reload."
 
 ## 5. Verify
 `FS summary` shows the character. If not: `FS doctor`; relay: `FS relay status`; game-side log
@@ -42,6 +43,6 @@ Then tell them: "Restart WoW, tick ForeverScribe and ForeverScribe prices under 
 - Answering questions: add `skills/AGENT-INSTRUCTIONS.md` to your instructions.
 
 ## Rules
-- Read-only towards the game; only `route write` and `prices write` send files to it. Never press keys or `/reload` for the user.
+- Read-only towards the game; only `route write` sends a file to it. Never press keys or `/reload` for the user.
 - Secrets: fs1./fs2. codes, invite codes, `<data dir>/relay/relay.json`, `receiver-keys.json`. Never post or commit them or the user's config/data.
 - Leaked fs2 code: `FS relay unpair`, `FS relay pair`, reinstall the game side.

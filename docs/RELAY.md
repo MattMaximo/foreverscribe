@@ -8,7 +8,7 @@ or a character.
 ```
  game computer                     relay (DigitalOcean App Platform)            agent computer
  sync agent ── PUT encrypted save ─▶  mailbox: latest blob per name  ◀── long poll + GET ── foreverscribe relay sync
-            ◀── GET route/prices ──   (7 days, 8 MB each)            ── PUT encrypted route/prices ──
+            ◀── GET route ─────────   (7 days, 8 MB each)            ── PUT encrypted route ──────────
 ```
 
 One person hosts the relay (it costs about $5 a month) and can share it with friends: every pairing gets its own
@@ -55,14 +55,14 @@ FS relay pair --name "game PC"        # prints the fs2 code and the install line
 ```
 
 Keep `FS relay sync` running. It long-polls the relay (a new save arrives within a second or two), decrypts,
-ingests, and sends routes and AH prices back:
+ingests, and sends routes back:
 
 - macOS: `FS relay launchagent --write`, then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.foreverscribe.relay.plist`
 - Windows: `FS relay task` prints the PowerShell lines that register a Scheduled Task (your user, at logon)
 - Linux: a `systemd --user` service running `python3 -m foreverscribe relay sync` with `PYTHONPATH=<repo>`
 
 `FS relay status` (or `FS doctor`) shows the relay's health, when the game computer last connected and what's
-waiting. `FS route status` / `FS prices status` say when the game computer picked up the last route or price file.
+waiting. `FS route status` says when the game computer picked up the last route.
 
 ## 3. Game computer
 
@@ -87,8 +87,8 @@ shows the character a few seconds later.
   Format and the reasons for these primitives: `foreverscribe/relaycrypto.py`. All three implementations (Python
   standard library, bash with `openssl`, PowerShell with .NET) are tested against each other and against a fixed
   vector (`tests/fixtures/relay_vector.json`).
-- **Capabilities, not accounts.** The game computer's token can only upload saves and read the route and price
-  files; the agent's token can only read saves, upload route and prices, and unpair. Tokens are HMACs under
+- **Capabilities, not accounts.** The game computer's token can only upload saves and read the route
+  file; the agent's token can only read saves, upload the route, and unpair. Tokens are HMACs under
   `RELAY_SECRET`, so the relay stores no credentials. A stolen game token lets someone fill that channel's mailbox
   with junk the agent side rejects; it can't read your data or pretend to be your saves (they wouldn't carry a
   valid tag).
@@ -123,7 +123,7 @@ shows the character a few seconds later.
 
 The relay is a mailbox, not storage. App Platform's disk is wiped on every deploy or restart, so blobs nobody had
 fetched yet are lost. That is fine: the game computer sends again on its next save (or `/reload`), and the agent
-side re-sends the route and prices when it sees they're gone. Pairings survive a redeploy because tokens are
+side re-sends the route when it sees it's gone. Pairings survive a redeploy because tokens are
 derived from `RELAY_SECRET`.
 
 `FS relay unpair` deletes the channel's blobs and makes the relay refuse both tokens; the agent side also forgets

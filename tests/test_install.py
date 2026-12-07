@@ -84,29 +84,36 @@ class MacInstaller(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.home, "Library")))
         self.assertFalse(os.path.exists(self.calls))
 
-    def test_reinstall_keeps_delivered_prices_but_not_a_foreign_file(self):
-        """0.10.1: re-running the installer used to replace a filled Prices.lua with the kit's empty one, so the game
-        showed no prices until the sync agent fetched them again (and the relay re-sent them)."""
+    def _old_prices_folder(self, title="ForeverScribe \u00b7 AH prices"):
+        d = os.path.join(self.addons, "ForeverScribe_Prices")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "ForeverScribe_Prices.toc"), "w", encoding="utf-8") as fh:
+            fh.write("## Interface: 16001\n## Title: %s\n## Version: 0.10.1\n\nPrices.lua\n" % title)
+        with open(os.path.join(d, "Prices.lua"), "w") as fh:
+            fh.write("ForeverScribe_PriceData = nil\n")
+        return d
+
+    def test_retired_price_addon_is_removed(self):
+        """0.11: AH prices left the game (Goonberg Terminal shows them). An older kit's ForeverScribe_Prices folder is
+        deleted like the other retired folders: when this installer put it there, or when its TOC says it is ours."""
+        d = self._old_prices_folder()
+        os.makedirs(self.support(), exist_ok=True)
+        open(self.support("installed-ForeverScribe_Prices"), "w").close()
+        open(self.support("prices-checked"), "w").close()
         r = self.run_kit("install.sh", "--addon-only")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        dest = os.path.join(self.addons, "ForeverScribe_Prices", "Prices.lua")
-        filled = ("-- ForeverScribe prices. Written by `foreverscribe prices write`; data only, the addon validates it.\n"
-                  "ForeverScribe_PriceData = {\n\tv = 1,\n\trev = \"1-abc\",\n\tcaptured = 1,\n\td = {\n\t\t[25] = \"1,1,1,1,1\",\n\t},\n}\n")
-        with open(dest, "w") as fh:
-            fh.write(filled)
+        self.assertFalse(os.path.exists(d), r.stdout)
+        self.assertIn("removed ForeverScribe_Prices", r.stdout)
+        self.assertFalse(os.path.exists(self.support("installed-ForeverScribe_Prices")))
+        self.assertFalse(os.path.exists(self.support("prices-checked")))
+        # hand-copied (no marker) but clearly ours: removed too
+        d = self._old_prices_folder()
         r = self.run_kit("install.sh", "--addon-only")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("kept the AH prices already delivered", r.stdout)
-        with open(dest) as fh:
-            self.assertEqual(fh.read(), filled)
-        self.assertFalse(os.path.exists(self.support(".Prices.lua.keep")))
-        with open(dest, "w") as fh:
-            fh.write("print('not ours')\n")
+        self.assertFalse(os.path.exists(d), r.stdout)
+        # a folder with that name that isn't ours is left alone
+        d = self._old_prices_folder(title="Somebody Else")
         r = self.run_kit("install.sh", "--addon-only")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("kept the AH prices", r.stdout)
-        with open(dest) as fh:
-            self.assertIn("ForeverScribe_PriceData = nil", fh.read())
+        self.assertTrue(os.path.exists(d), r.stdout)
 
     def test_requires_a_transport_choice(self):
         r = self.run_kit("install.sh")
@@ -258,8 +265,8 @@ class MacInstaller(unittest.TestCase):
                      "optional/ForeverScribe_Live/Live.lua"):
             self.assertIn(need, names)
         tops = {n.split("/")[1] for n in names if n.startswith("addon/")}
-        self.assertEqual(tops, {"ForeverScribe", "ForeverScribe_Prices", "ForeverScribe_Route01", "ForeverScribe_Route02",
-                                "ForeverScribe_Route03"}, "addon/ is what a copy-everything install gets: no Live")
+        self.assertEqual(tops, {"ForeverScribe", "ForeverScribe_Route01", "ForeverScribe_Route02",
+                                "ForeverScribe_Route03"}, "addon/ is what a copy-everything install gets: no Live, no Prices")
         import zipfile
         with zipfile.ZipFile(os.path.join(DIST, "ForeverScribe-addon-%s.zip" % __version__)) as z:
             self.assertFalse([n for n in z.namelist() if "ForeverScribe_Live" in n], "addon zip has no Live")
@@ -326,7 +333,8 @@ class WindowsInstaller(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(WIN_KIT, "optional", "ForeverScribe_Live", "Live.lua")))
         self.assertFalse(os.path.exists(os.path.join(WIN_KIT, "addon", "ForeverScribe_Live")))
         # Live only on request: the default list has no Live, the old slots 04-10 and Live are cleaned only when ours
-        self.assertIn('$AddonDirs = @("ForeverScribe", "ForeverScribe_Prices") + (1..3 |', src_ps1())
+        self.assertIn('$AddonDirs = @("ForeverScribe") + (1..3 |', src_ps1())
+        self.assertIn('$Retired = @("ForeverScribe_Prices") + (4..10 |', src_ps1(), "0.11: the price addon is retired")
         self.assertIn('if ($WantLive) { $AddonDirs += "ForeverScribe_Live" } else { $Retired += "ForeverScribe_Live" }', src_ps1())
 
 

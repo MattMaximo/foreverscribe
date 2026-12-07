@@ -1,6 +1,6 @@
 
 ForeverScribeDB = {
-	["addonVersion"] = "0.10.1",
+	["addonVersion"] = "0.11.0",
 	["chars"] = {
 		["Forever-Test:Pixelpop"] = {
 			["achievements"] = {
@@ -170,11 +170,11 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-e311-1:1",
+					["id"] = "1763250000-a6ed-1:1",
 					["payload"] = {
 						["level"] = 23,
 						["money"] = 123456,
-						["version"] = "0.10.1",
+						["version"] = "0.11.0",
 						["zone"] = "Loch Modan",
 					},
 					["schema"] = 1,
@@ -424,7 +424,7 @@ ForeverScribeDB = {
 			["sessions"] = {
 				{
 					["events"] = 1,
-					["id"] = "1763250000-e311-1",
+					["id"] = "1763250000-a6ed-1",
 					["last"] = 1763250000,
 					["level"] = 23,
 					["money"] = 123456,
@@ -433,8 +433,26 @@ ForeverScribeDB = {
 				}, -- [1]
 			},
 			["snapshot"] = {
-				["addonVersion"] = "0.10.1",
+				["addonVersion"] = "0.11.0",
+				["aurasAt"] = 1763250030,
 				["bags"] = {
+					["containers"] = {
+						["1"] = {
+							["itemID"] = 4245,
+							["name"] = "Small Silk Pack",
+							["slots"] = 6,
+						},
+						["2"] = {
+							["itemID"] = 4245,
+							["name"] = "Small Silk Pack",
+							["slots"] = 6,
+						},
+						["3"] = {
+							["itemID"] = 828,
+							["name"] = "Small Blue Pouch",
+							["slots"] = 0,
+						},
+					},
 					["free"] = 25,
 					["items"] = {
 						[2589] = {
@@ -479,6 +497,8 @@ ForeverScribeDB = {
 					}, -- [1]
 				},
 				["capturedAt"] = 1763250000,
+				["debuffs"] = {
+				},
 				["durability"] = {
 					["avg"] = 86,
 					["broken"] = 0,
@@ -607,7 +627,7 @@ ForeverScribeDB = {
 				["questsCompletedAt"] = 1763250000,
 				["rested"] = 500,
 				["resting"] = false,
-				["session"] = "1763250000-e311-1",
+				["session"] = "1763250000-a6ed-1",
 				["skills"] = {
 					{
 						["group"] = "Professions",
@@ -638,18 +658,58 @@ ForeverScribeDB = {
 				},
 				["stats"] = {
 					["armor"] = 230,
-					["attackPower"] = 30,
+					["armorParts"] = {
+						["base"] = 210,
+						["bonus"] = 20,
+						["effective"] = 230,
+						["real"] = 230,
+					},
+					["armorPen"] = 0,
+					["attackPower"] = 34,
+					["attackPowerParts"] = {
+						["base"] = 30,
+						["neg"] = -2,
+						["pos"] = 6,
+					},
 					["block"] = 0,
+					["blockValue"] = 0,
 					["capturedAt"] = 1763250030,
 					["defense"] = 115,
+					["defenseParts"] = {
+						["base"] = 115,
+						["mod"] = 0,
+					},
 					["dodge"] = 3.2,
+					["expertise"] = {
+						["mh"] = 0,
+						["oh"] = 0,
+						["ranged"] = 0,
+					},
+					["haste"] = 0,
 					["healing"] = 12,
 					["health"] = 640,
+					["healthNow"] = 512,
+					["healthRegen"] = {
+						["combat"] = 0,
+						["out"] = 0.6,
+					},
 					["itemLevel"] = 17.9,
+					["itemLevelAll"] = 18.4,
 					["manaRegen"] = {
 						["base"] = 12,
 						["casting"] = 2,
 						["per"] = "5s",
+					},
+					["melee"] = {
+						["mhMax"] = 31,
+						["mhMin"] = 20,
+						["mhSpeed"] = 2.9,
+						["neg"] = 0,
+						["ohMax"] = 14,
+						["ohMin"] = 9,
+						["ohSpeed"] = 1.8,
+						["pct"] = 1,
+						["pos"] = 2,
 					},
 					["meleeCrit"] = 5.1,
 					["meleeDamage"] = {
@@ -661,38 +721,91 @@ ForeverScribeDB = {
 					["meleeSpeed"] = 2.9,
 					["parry"] = 0,
 					["power"] = 910,
+					["powerNow"] = 700,
+					["powerRegen"] = {
+						["base"] = 2.4,
+						["casting"] = 0.4,
+					},
+					["powerToken"] = "MANA",
 					["powerType"] = 0,
 					["primary"] = {
 						["agi"] = {
 							["base"] = 25,
 							["buff"] = 0,
 							["eff"] = 25,
+							["neg"] = 0,
+							["pos"] = 0,
 						},
 						["int"] = {
 							["base"] = 70,
 							["buff"] = 8,
 							["eff"] = 78,
+							["neg"] = 0,
+							["pos"] = 8,
 						},
 						["spi"] = {
 							["base"] = 60,
 							["buff"] = 2,
 							["eff"] = 62,
+							["neg"] = 0,
+							["pos"] = 2,
 						},
 						["sta"] = {
 							["base"] = 38,
 							["buff"] = 2,
 							["eff"] = 40,
+							["neg"] = 0,
+							["pos"] = 2,
 						},
 						["str"] = {
 							["base"] = 20,
 							["buff"] = 2,
 							["eff"] = 22,
+							["neg"] = 0,
+							["pos"] = 2,
 						},
 					},
+					["ranged"] = {
+						["max"] = 19,
+						["min"] = 11,
+						["neg"] = 0,
+						["pct"] = 1,
+						["pos"] = 0,
+						["speed"] = 2.6,
+					},
 					["rangedAttackPower"] = 10,
+					["rangedAttackPowerParts"] = {
+						["base"] = 10,
+						["neg"] = 0,
+						["pos"] = 0,
+					},
 					["rangedCrit"] = 5.1,
+					["rangedHaste"] = 0,
+					["rangedHit"] = 1,
+					["ratings"] = {
+						["critSpell"] = {
+							["bonus"] = 0.64,
+							["rating"] = 14,
+						},
+						["hitMelee"] = {
+							["bonus"] = 0.8,
+							["rating"] = 12,
+						},
+					},
 					["resist"] = {
 						["frost"] = 10,
+					},
+					["resistParts"] = {
+						["frost"] = {
+							["base"] = 0,
+							["bonus"] = 10,
+							["total"] = 10,
+						},
+					},
+					["speed"] = {
+						["flight"] = 7,
+						["run"] = 7,
+						["swim"] = 4.72,
 					},
 					["spellCrit"] = 4.5,
 					["spellHaste"] = 0,

@@ -2,7 +2,8 @@
 
   foreverscribe craft --profit [profession] [--limit N] [--all] [--json]
 
-The same numbers the profession window shows in game (addon 0.8):
+For your agent; needs [ah] on (`foreverscribe ah --help`). The whole-market snapshot is refreshed when it is older than
+30 minutes. (In game, 0.11, the profession window prices crafts with the Goonberg Terminal addon instead.)
   Cost to craft  every material at its typical AH price (today's median), or at the vendor's price where a vendor
                  sells it cheaper (threads, dyes, spices, vials ...: data/vendor-prices.json, or the price this
                  character saw at that vendor).
@@ -164,47 +165,25 @@ def evaluate(product, qty, reagents, items, vendor, cut=DEFAULT_CUT):
             "missing": missing, "reagents": lines}
 
 
-# ---------- the price file (addon 0.8 reads these; prices.render_lua writes them) ----------
-def _f(v):
-    return "" if v is None else str(int(v))
-
-
-def price_file_rows(con, items, cfg=None):
-    """(vendor {itemID: copper} for crafting materials, {recipeID: "product,qty,cost,sells;reagent:n,..."}, AH cut)
-    for every recipe any character on this computer knows. Cost / sells are empty where they can't be calculated."""
-    vendor = vendor_prices(con)
-    cut, _ = ah_cut(cfg, con)
-    crafts, mats = {}, set()
-    rows = con.execute("SELECT recipe_id, output_item, output_qty, reagents_json, scanned_at FROM recipes"
-                       " WHERE recipe_id IS NOT NULL ORDER BY scanned_at").fetchall()
-    for r in rows:  # newest scan last, so it wins
-        try:
-            reag = [(int(x["itemID"]), max(1, int(x.get("qty") or 1))) for x in json.loads(r["reagents_json"] or "[]")
-                    if isinstance(x, dict) and x.get("itemID")][:12]
-        except (TypeError, ValueError):
-            continue
-        if not reag and not r["output_item"]:
-            continue
-        e = evaluate(r["output_item"], r["output_qty"] or 1, reag, items, vendor, cut)
-        crafts[int(r["recipe_id"])] = "%s,%d,%s,%s;%s" % (_f(r["output_item"]), e["qty"], _f(e["cost"]), _f(e["sells"]),
-                                                       ",".join("%d:%d" % x for x in reag))
-        mats.update(i for i, _ in reag)
-    try:
-        from . import prices
-        for v in prices.patterns(cfg).values():
-            mats.update(int(a) for a, _ in (v[1] or []))
-    except Exception:
-        pass
-    return {i: p for i, p in vendor.items() if i in mats}, crafts, cut
-
-
 # ---------- the character's recipes ----------
 def market_snapshot(cfg):
-    from . import ah, prices
+    """The market snapshot (ah.market_snapshot, refreshed when older than 30 min). When wow.gg can't be reached, the
+    last one cached on disk; None when [ah] is off or nothing was ever fetched."""
+    from . import ah
     s = ah.settings(cfg)
-    if not s["market"]:
+    if not s["enabled"] or not s["market"]:
         return None
-    return prices._read_json(prices.snapshot_path(cfg, s["market"]))
+    try:
+        return ah.market_snapshot(cfg)
+    except ah.Disabled:
+        return None
+    except Exception:  # offline / wow.gg down: the last snapshot, if any
+        return ah._read_json(ah.snapshot_path(cfg, s["market"]))
+
+
+def _ago(t):
+    d = int(time.time() - t)
+    return "%ds" % d if d < 90 else "%dm" % (d // 60) if d < 5400 else "%.1fh" % (d / 3600.0)
 
 
 def known_recipes(con, ck, profession=None):
@@ -273,7 +252,7 @@ def bind_on_pickup(iid):
 def profit_report(con, ck, cfg, profession=None, limit=15, include_all=False, now=None):
     snap = market_snapshot(cfg)
     if not snap or not snap.get("items"):
-        return {"available": False, "note": "No AH prices yet: turn on [ah] in config.toml and run `foreverscribe prices write`."}
+        return {"available": False, "note": "No AH prices: turn on [ah] in config.toml (see `foreverscribe ah --help`)."}
     items = snap["items"]
     vendor = vendor_prices(con)
     cut, cut_src = ah_cut(cfg, con)
@@ -303,8 +282,8 @@ def profit_report(con, ck, cfg, profession=None, limit=15, include_all=False, no
             row["why_no_profit"] = "; ".join(why)
             unpriced.append(row)
     priced.sort(key=lambda x: (-x["profit"], x["recipe"] or ""))
-    from . import prices
-    captured = prices._epoch(snap.get("capturedAt"))
+    from . import ah
+    captured = ah.epoch(snap.get("capturedAt"))
     age = int((now or time.time()) - captured) if captured else None
     return {"available": True, "market": snap.get("market"), "scan": snap.get("capturedAt"), "scan_age_seconds": age,
             "ah_cut": cut, "ah_cut_source": cut_src, "recipes": len(recs),
@@ -315,8 +294,7 @@ def profit_report(con, ck, cfg, profession=None, limit=15, include_all=False, no
 def render(rep):
     if not rep.get("available"):
         return rep.get("note") or "nothing to show"
-    from . import prices
-    age = prices._ago(time.time() - rep["scan_age_seconds"]) if rep.get("scan_age_seconds") is not None else "?"
+    age = _ago(time.time() - rep["scan_age_seconds"]) if rep.get("scan_age_seconds") is not None else "?"
     lines = ["Most profitable crafts (%s, AH scan %s ago; AH cut %g%% %s)" % (
         rep.get("market"), age, rep["ah_cut"] * 100, "(default)" if rep["ah_cut_source"] == "default" else "from " + rep["ah_cut_source"])]
     for x in rep["best"]:
