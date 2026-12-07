@@ -1,6 +1,6 @@
 
 ForeverScribeDB = {
-	["addonVersion"] = "0.11.0",
+	["addonVersion"] = "0.12.0",
 	["chars"] = {
 		["Forever-Test:Coilbyte"] = {
 			["actionbars"] = {
@@ -124,11 +124,11 @@ ForeverScribeDB = {
 						["map"] = 1426,
 						["zone"] = "Dun Morogh",
 					},
-					["id"] = "1763250105-514a-3:1",
+					["id"] = "1763250105-7d0f-3:1",
 					["payload"] = {
 						["level"] = 20,
 						["money"] = 123456,
-						["version"] = "0.11.0",
+						["version"] = "0.12.0",
 						["zone"] = "Dun Morogh",
 					},
 					["schema"] = 1,
@@ -143,7 +143,7 @@ ForeverScribeDB = {
 						["map"] = 1426,
 						["zone"] = "Dun Morogh",
 					},
-					["id"] = "1763250105-514a-3:2",
+					["id"] = "1763250105-7d0f-3:2",
 					["payload"] = {
 						["from"] = 140,
 						["group"] = "Professions",
@@ -329,7 +329,7 @@ ForeverScribeDB = {
 			["sessions"] = {
 				{
 					["events"] = 2,
-					["id"] = "1763250105-514a-3",
+					["id"] = "1763250105-7d0f-3",
 					["last"] = 1763250115,
 					["level"] = 20,
 					["money"] = 123456,
@@ -338,7 +338,7 @@ ForeverScribeDB = {
 				}, -- [1]
 			},
 			["snapshot"] = {
-				["addonVersion"] = "0.11.0",
+				["addonVersion"] = "0.12.0",
 				["aurasAt"] = 1763250108,
 				["bags"] = {
 					["containers"] = {
@@ -518,7 +518,7 @@ ForeverScribeDB = {
 				["questsCompletedAt"] = 1763250105,
 				["rested"] = 500,
 				["resting"] = false,
-				["session"] = "1763250105-514a-3",
+				["session"] = "1763250105-7d0f-3",
 				["skills"] = {
 					{
 						["group"] = "Professions",
@@ -933,11 +933,11 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:1",
+					["id"] = "1763250000-909d-1:1",
 					["payload"] = {
 						["level"] = 23,
 						["money"] = 123456,
-						["version"] = "0.11.0",
+						["version"] = "0.12.0",
 						["zone"] = "Loch Modan",
 					},
 					["schema"] = 1,
@@ -952,7 +952,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:2",
+					["id"] = "1763250000-909d-1:2",
 					["payload"] = {
 						["from"] = 23,
 						["level"] = 24,
@@ -969,7 +969,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:3",
+					["id"] = "1763250000-909d-1:3",
 					["payload"] = {
 						["items"] = {
 							{
@@ -992,7 +992,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:4",
+					["id"] = "1763250000-909d-1:4",
 					["payload"] = {
 						["itemID"] = 2589,
 						["name"] = "Linen Cloth",
@@ -1013,7 +1013,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:5",
+					["id"] = "1763250000-909d-1:5",
 					["payload"] = {
 						["itemID"] = 2589,
 						["name"] = "Linen Cloth",
@@ -1034,7 +1034,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:6",
+					["id"] = "1763250000-909d-1:6",
 					["payload"] = {
 						["from"] = 80,
 						["group"] = "Secondary Skills",
@@ -1054,7 +1054,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:7",
+					["id"] = "1763250000-909d-1:7",
 					["payload"] = {
 						["money"] = 1500,
 						["questID"] = 307,
@@ -1073,11 +1073,11 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250052-2e4f-2:1",
+					["id"] = "1763250052-408b-2:1",
 					["payload"] = {
 						["level"] = 24,
 						["money"] = 123456,
-						["version"] = "0.11.0",
+						["version"] = "0.12.0",
 						["zone"] = "Loch Modan",
 					},
 					["schema"] = 1,
@@ -1092,7 +1092,7 @@ ForeverScribeDB = {
 						["map"] = 1426,
 						["zone"] = "Dun Morogh",
 					},
-					["id"] = "1763250052-2e4f-2:2",
+					["id"] = "1763250052-408b-2:2",
 					["payload"] = {
 						["new"] = {
 							["ilvl"] = 26,
@@ -1120,7 +1120,7 @@ ForeverScribeDB = {
 						["map"] = 1426,
 						["zone"] = "Dun Morogh",
 					},
-					["id"] = "1763250052-2e4f-2:3",
+					["id"] = "1763250052-408b-2:3",
 					["payload"] = {
 						["from"] = "Loch Modan",
 						["fromMapID"] = 1432,
@@ -1140,7 +1140,7 @@ ForeverScribeDB = {
 						["map"] = 1426,
 						["zone"] = "Dun Morogh",
 					},
-					["id"] = "1763250052-2e4f-2:4",
+					["id"] = "1763250052-408b-2:4",
 					["payload"] = {
 						["delta"] = 600,
 						["factionID"] = 47,
@@ -1162,7 +1162,7 @@ ForeverScribeDB = {
 						["map"] = 1426,
 						["zone"] = "Dun Morogh",
 					},
-					["id"] = "1763250052-2e4f-2:5",
+					["id"] = "1763250052-408b-2:5",
 					["payload"] = {
 						["areas"] = {
 							"Kharanos", -- [1]
@@ -1379,7 +1379,7 @@ ForeverScribeDB = {
 				{
 					["ended"] = 1763250047,
 					["events"] = 7,
-					["id"] = "1763250000-3d6a-1",
+					["id"] = "1763250000-909d-1",
 					["last"] = 1763250042,
 					["level"] = 23,
 					["levelEnd"] = 24,
@@ -1392,7 +1392,7 @@ ForeverScribeDB = {
 				{
 					["ended"] = 1763250100,
 					["events"] = 5,
-					["id"] = "1763250052-2e4f-2",
+					["id"] = "1763250052-408b-2",
 					["last"] = 1763250097,
 					["level"] = 24,
 					["levelEnd"] = 24,
@@ -1404,7 +1404,7 @@ ForeverScribeDB = {
 				}, -- [2]
 			},
 			["snapshot"] = {
-				["addonVersion"] = "0.11.0",
+				["addonVersion"] = "0.12.0",
 				["aurasAt"] = 1763250082,
 				["bags"] = {
 					["containers"] = {
@@ -1584,7 +1584,7 @@ ForeverScribeDB = {
 				["questsCompletedAt"] = 1763250052,
 				["rested"] = 500,
 				["resting"] = false,
-				["session"] = "1763250052-2e4f-2",
+				["session"] = "1763250052-408b-2",
 				["skills"] = {
 					{
 						["group"] = "Professions",

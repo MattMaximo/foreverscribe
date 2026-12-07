@@ -80,6 +80,14 @@ Craft profit in game (0.11): `addon/ForeverScribe/Craft.lua` prices from the Goo
 `python3 tools/build_vendor_prices.py --lua` (`tests/test_craft.py` fails when they disagree). The agent's
 `craft --profit` lives in `foreverscribe/crafting.py`, its whole-market snapshot in `foreverscribe/ah.py`.
 
+Characters (0.12): the addon keys `ForeverScribeDB.chars` by `UnitGUID("player")`; `foreverscribe/chars.py` splits
+pre-0.12 records that merged same-named characters (`split`), hands them to their GUID character (`adopt`), remembers
+both in `char_aliases`, and runs once over an existing database after backing it up to `<db>.pre-0.12.bak`
+(`migrate`, from `store.connect`). Every reader resolves the character through `queries.resolve_char` (an explicit
+`--char` must be unambiguous; the configured default picks the last played match). Fixtures:
+`tests/fixtures/sv_v12_merged_1.lua`, `sv_v12_merged_2.lua` (a pre-0.12 merged record) and `sv_v12.lua` (GUID
+records + a Goonberg export); tests in `tests/test_chars.py`.
+
 Route slots: `addon/ForeverScribe_Route01-03` ship with an empty `Route.lua`; never commit a written route there.
 The slot file format is defined once in `foreverscribe/routes.py` (`render_lua`) and checked line by line by both
 sync agents (`ROUTE_LINE` / `$RouteLine`): change all three together. `tests/lua/route_e2e.lua` boots the simulated

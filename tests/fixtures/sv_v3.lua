@@ -1,6 +1,6 @@
 
 ForeverScribeDB = {
-	["addonVersion"] = "0.11.0",
+	["addonVersion"] = "0.12.0",
 	["chars"] = {
 		["Forever-Test:Pixelpop"] = {
 			["achievements"] = {
@@ -186,11 +186,11 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-e311-1:1",
+					["id"] = "1763250000-76ca-1:1",
 					["payload"] = {
 						["level"] = 23,
 						["money"] = 123456,
-						["version"] = "0.11.0",
+						["version"] = "0.12.0",
 						["zone"] = "Loch Modan",
 					},
 					["schema"] = 1,
@@ -205,7 +205,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-e311-1:2",
+					["id"] = "1763250000-76ca-1:2",
 					["payload"] = {
 						["auctionID"] = 77,
 						["buyout"] = 9000,
@@ -225,7 +225,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-e311-1:3",
+					["id"] = "1763250000-76ca-1:3",
 					["payload"] = {
 						["n"] = 1,
 						["senders"] = {
@@ -471,7 +471,7 @@ ForeverScribeDB = {
 			["sessions"] = {
 				{
 					["events"] = 3,
-					["id"] = "1763250000-e311-1",
+					["id"] = "1763250000-76ca-1",
 					["last"] = 1763250645,
 					["level"] = 23,
 					["money"] = 123456,
@@ -480,7 +480,7 @@ ForeverScribeDB = {
 				}, -- [1]
 			},
 			["snapshot"] = {
-				["addonVersion"] = "0.11.0",
+				["addonVersion"] = "0.12.0",
 				["aurasAt"] = 1763250030,
 				["bags"] = {
 					["containers"] = {
@@ -674,7 +674,7 @@ ForeverScribeDB = {
 				["questsCompletedAt"] = 1763250000,
 				["rested"] = 500,
 				["resting"] = false,
-				["session"] = "1763250000-e311-1",
+				["session"] = "1763250000-76ca-1",
 				["skills"] = {
 					{
 						["group"] = "Professions",

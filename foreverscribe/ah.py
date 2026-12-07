@@ -1,9 +1,17 @@
-"""WoW: Forever auction-house prices from wow.gg (data by AHledger). Off unless you turn it on.
+"""WoW: Forever auction-house prices for your agent: Goonberg (in-game) first, else wow.gg.
 
   foreverscribe ah <item name or id> [...]      price line per item
+  foreverscribe ah --source goonberg|wowgg|auto <item>   (default auto)
   foreverscribe ah --market forever.normal.alliance.us <item>
   foreverscribe ah --json <item>
-  foreverscribe ah --market-scan [--force]       refresh the cached whole-market snapshot (`craft --profit` uses it)
+  foreverscribe ah --market-scan [--force]       refresh the cached wow.gg whole-market snapshot (`craft --profit`)
+
+Sources (0.12):
+  Goonberg (in-game)  the prices Goonberg Terminal shows you in game (its Goonberg Data pack, Blizzard's daily AH
+                      data for your market, merged with your own AH scans), exported by ForeverScribe when you turn it
+                      on in game (/scribe goonberg on) and delivered with your next /reload or logout. No key needed.
+                      `auto` uses it while it is fresh ([ah] goonberg_max_age_days, default 3).
+  wow.gg              AHledger's scan via wow.gg (below), when Goonberg's is missing or stale, or with --source wowgg.
 
 Why it is off by default: wow.gg has no public API. Its website calls a backend with an API key
 that ships in its own front-end bundle. Using it is your choice and your responsibility: set
@@ -194,8 +202,63 @@ def line(r):
         money(r.get("median30d")), r.get("quantity"), money(o.get("median")))
 
 
+def _opt(a, name):
+    if name in a:
+        i = a.index(name)
+        v = a[i + 1] if i + 1 < len(a) else None
+        del a[i:i + 2]
+        return v
+    return None
+
+
+def _fmt_time(t):
+    from . import queries as Q
+    return Q.fmt_time(t)
+
+
+def goonberg_rows(con, gbs, term, data_dir, online=True):
+    """Goonberg price rows for one term: [{itemId, name, price, usual, qty, minBuyout, median}] (copper).
+    minBuyout/median repeat price/usual so callers written for wow.gg rows (wowhead `craft`) read them too."""
+    from . import goonberg as GB
+    found = GB.find_items(con, term, data_dir, market=gbs["market"], online=online)
+    have = GB.prices(con, gbs["market"], [i for i, _ in found])
+    rows = []
+    for iid, name in found:
+        p = have.get(iid)
+        if not p:
+            continue
+        rows.append({"itemId": iid, "name": name or GB.item_name(con, iid, data_dir, online) or "item %d" % iid,
+                     "price": p["price"], "usual": p["usual"], "qty": p["qty"],
+                     "minBuyout": p["price"], "median": p["usual"] or p["price"]})
+    return rows, found
+
+
+def goonberg_line(r):
+    return "%s [%s]: market %s | usual %s | qty %s" % (r["name"], r["itemId"], money(r["price"]),
+                                                       money(r["usual"]) if r.get("usual") else "-",
+                                                       r["qty"] if r.get("qty") is not None else "-")
+
+
+def goonberg_header(gbs, term):
+    age = gbs.get("age_days")
+    stale = "" if gbs.get("fresh") else ", STALE: %s old" % ("%.0f days" % age if age is not None else "unknown age")
+    return "# %s (Goonberg (in-game), %s, prices from %s%s)" % (term, gbs.get("label") or gbs["market"],
+                                                               _fmt_time(gbs.get("data_at")), stale)
+
+
+GOONBERG_NOTE = ("Prices: Goonberg (in-game): what Goonberg Terminal shows in game (Goonberg Data = Blizzard's AH data, "
+                 "plus your own scans), exported %s. market = cheapest listings now; usual = its recent typical price.")
+
+
 def main(a=None):
     a = list(sys.argv[1:] if a is None else a)
+    source = (_opt(a, "--source") or "auto").lower()
+    if source not in ("auto", "goonberg", "wowgg"):
+        print("--source is auto, goonberg or wowgg")
+        return 2
+    no_ingest = "--no-ingest" in a
+    if no_ingest:
+        a.remove("--no-ingest")
     market, as_json = None, False
     if "--market" in a:
         i = a.index("--market")
@@ -220,8 +283,68 @@ def main(a=None):
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
         return 0
-    s = settings()
+    cfg = C.load()
+    s = settings(cfg)
     out = []
+    gbs, con = None, None
+    if source in ("auto", "goonberg"):
+        from . import goonberg as GB
+        from . import store
+        con = store.connect(cfg.db)
+        if not no_ingest:
+            try:
+                store.ingest_all(con, cfg.sources, extra=C.extra_sv_patterns(cfg))
+            except Exception:  # a bad file never blocks a price answer
+                pass
+        try:
+            max_age = float(cfg.section("ah").get("goonberg_max_age_days") or GB.FRESH_DAYS)
+        except (TypeError, ValueError):
+            max_age = GB.FRESH_DAYS
+        gbs = GB.status(con, max_age_days=max_age, market=market if source == "goonberg" else None, wowgg_market=s["market"])
+    use_gb = gbs is not None and (source == "goonberg" or gbs["fresh"] or not s["enabled"])
+    if source == "goonberg" and not gbs:
+        msg = ("No Goonberg prices yet. In game: install Goonberg Terminal, type /scribe goonberg on (or Options > "
+               "ForeverScribe > Agent AH prices), wait a minute, then /reload.")
+        print(json.dumps({"disabled": True, "source": "goonberg", "error": msg}) if as_json else msg)
+        return 6
+    if use_gb:
+        online = not os.environ.get("FOREVERSCRIBE_OFFLINE")
+        for term in a:
+            rows, found = goonberg_rows(con, gbs, term, cfg.data_dir, online)
+            if not rows and source == "auto" and s["enabled"]:
+                try:  # Goonberg has no price for it: wow.gg may
+                    wrows, cap = lookup(term, market, s)
+                except (Disabled, OSError, ValueError):
+                    wrows, cap = [], None
+                if as_json:
+                    out.append({"term": term, "source": "wowgg", "capturedAt": cap,
+                                "rows": [{k: v for k, v in r.items() if k != "historyPoints"} for r in wrows[:5]]})
+                else:
+                    print("# %s (no Goonberg price; wow.gg %s, scan %s)" % (term, market or s["market"], cap))
+                    for r in wrows[:5]:
+                        print(line(r))
+                    if not wrows:
+                        print("no listings found")
+                continue
+            if as_json:
+                out.append({"term": term, "source": "goonberg", "market": gbs["market"], "label": gbs.get("label"),
+                            "data_at": gbs.get("data_at"), "exported_at": gbs.get("exported_at"),
+                            "stale": not gbs.get("fresh"), "rows": rows[:5]})
+                continue
+            print(goonberg_header(gbs, term))
+            for r in rows[:5]:
+                print(goonberg_line(r))
+            if not rows:
+                print("no Goonberg price for %s" % (", ".join("%s [%s]" % (n or "?", i) for i, n in found[:5]) if found
+                                                    else "an item called %r (try its item ID)" % term))
+        if as_json:
+            print(json.dumps(out, indent=1))
+        else:
+            print(GOONBERG_NOTE % _fmt_time(gbs.get("exported_at")))
+        con.close()
+        return 0
+    if con is not None:
+        con.close()
     try:
         for term in a:
             rows, cap = lookup(term, market, s)
@@ -229,16 +352,20 @@ def main(a=None):
                 out.append({"term": term, "capturedAt": cap,
                             "rows": [{k: v for k, v in r.items() if k != "historyPoints"} for r in rows[:5]]})
                 continue
-            print("# %s (%s, scan %s)" % (term, market or s["market"], cap))
+            print("# %s (wow.gg %s, scan %s%s)" % (term, market or s["market"], cap,
+                                               "; Goonberg's export is %.0f days old" % gbs["age_days"]
+                                               if gbs and gbs.get("age_days") is not None else ""))
             for r in rows[:5]:
                 print(line(r))
             if not rows:
                 print("no listings found")
     except Disabled as e:
+        hint = "" if gbs else (" Or, in game with Goonberg Terminal: /scribe goonberg on (ForeverScribe 0.12+) and your "
+                               "agent gets the prices Goonberg shows you.")
         if as_json:
-            print(json.dumps({"disabled": True, "error": str(e)}))
+            print(json.dumps({"disabled": True, "error": str(e) + hint}))
         else:
-            print(str(e))
+            print(str(e) + hint)
         return 6
     if as_json:
         print(json.dumps(out, indent=1))

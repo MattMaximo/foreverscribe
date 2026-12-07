@@ -225,9 +225,12 @@ def scribe(*args):
     if key not in _SC:
         cmd = [sys.executable, "-m", "foreverscribe", "--json", "--no-ingest"] + (["--char", OPT["for"]] if OPT["for"] else []) + list(args)
         try:
-            _SC[key] = json.loads(subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=ROOT,
-                                                 env=dict(os.environ, PYTHONPATH=ROOT)).stdout)
-        except (ValueError, OSError, subprocess.SubprocessError):
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd=ROOT, env=dict(os.environ, PYTHONPATH=ROOT))
+            try:
+                _SC[key] = json.loads(p.stdout)
+            except ValueError:  # e.g. "2 characters match 'Pixelpop' ..." (names repeat): say it instead of guessing
+                _SC[key] = {"_error": p.stdout.strip()}
+        except (OSError, subprocess.SubprocessError):
             _SC[key] = {}
     return _SC[key]
 
@@ -263,7 +266,8 @@ def spec():
     st = scribe("state")
     cls = (st.get("class") or "").upper()
     if not cls:
-        sys.exit("No telemetry for character %r. Run `scribe characters`; do not guess a spec." % (OPT.get("for") or "default"))
+        sys.exit(st.get("_error") or "No telemetry for character %r. Run `foreverscribe characters`; do not guess a spec."
+                 % (OPT.get("for") or "default"))
     pts = {}
     for tr in scribe("talents").get("trees", []):
         for t in tr.get("taken", []):
@@ -795,7 +799,8 @@ def quests_done():
     import sqlite3
     try:
         con = sqlite3.connect("file:%s?mode=ro" % _CFG.db, uri=True)
-        ck = scribe("state").get("character")
+        st = scribe("state")
+        ck = st.get("char_key") or st.get("character")
         return {q for (q,) in con.execute("select quest_id from quests_completed where char_key = ?", (ck,))}
     except sqlite3.Error:
         return set()

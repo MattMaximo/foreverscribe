@@ -57,9 +57,10 @@ C_AuctionHouse = {
 	PostItem = function() error("protected") end, PlaceBid = function() error("protected") end,
 }
 
+local guidBase = UnitGUID
 function UnitGUID(unit)
 	if unit == "npc" and W.merchant then return W.merchant.guid end
-	return nil
+	return guidBase(unit)
 end
 local unitNameV2 = UnitName
 function UnitName(unit)

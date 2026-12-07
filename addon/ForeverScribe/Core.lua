@@ -10,7 +10,7 @@ local FS = ForeverScribe
 local U = FS.Util
 local Try, Call, Clean, Sanitize = U.Try, U.Call, U.Clean, U.Sanitize
 
-FS.VERSION = "0.11.0"
+FS.VERSION = "0.12.0"
 FS.SCHEMA = 1
 FS.EVENT_CAP = 4000
 FS.SESSION_CAP = 200
@@ -157,12 +157,42 @@ local function ItemStats(link)
 	return stats
 end
 
-local function Identity()
+-- A non-empty, non-secret string (Forever's GetRealmName() can return "" for every character on an account).
+local function Text(v)
+	v = Clean(v)
+	if type(v) == "string" and v ~= "" then return v end
+	return nil
+end
+
+-- This character's GUID ("Player-<server>-<id>"): the one identity that is unique even when names repeat.
+local function PlayerGUID()
+	local g = Text((Call("UnitGUID", "player")))
+	if g and g:match("^Player%-%d+%-%x+$") then return g end
+	return nil
+end
+FS.PlayerGUID = PlayerGUID
+
+-- Identity. 0.12: Forever characters have a first name and a surname (regional unique names; UnitNameUnmodified and
+-- UnitName return both), and the realm name can read empty, so pre-0.12 records of same-named characters merged.
+-- The GUID is now the key; name/surname/realm are display fields. `prev` (the last snapshot's identity) supplies a
+-- realm, surname or GUID that reads empty now (early in login, or teardown): keep the last good value.
+local function Identity(prev)
 	local id = {}
 	local secret = Call("C_Secrets.ShouldUnitIdentityBeSecret", "player")
 	id.identitySecret = Clean(secret) or false
-	id.name = Clean((Call("UnitName", "player")))
-	id.realm = Clean((Call("GetRealmName"))) or Clean((Call("GetNormalizedRealmName")))
+	local name, second = Call("UnitName", "player")
+	id.name = Text(name)
+	local _, surname = Call("UnitNameUnmodified", "player")
+	id.realm = Text((Call("GetRealmName"))) or Text((Call("GetNormalizedRealmName")))
+	id.surname = Text(surname) or Text(second)
+	if id.surname and id.realm and id.surname:gsub("%s", "") == id.realm:gsub("%s", "") then id.surname = nil end
+	id.guid = PlayerGUID()
+	if id.guid then id.realmID = tonumber(id.guid:match("^Player%-(%d+)%-")) end
+	if type(prev) == "table" and (not id.name or prev.name == id.name) then
+		for _, k in ipairs({ "realm", "surname", "guid", "realmID" }) do
+			if id[k] == nil and prev[k] ~= nil then id[k] = prev[k] end
+		end
+	end
 	local _, classFile, classID = Call("UnitClass", "player")
 	id.class, id.classID = Clean(classFile), Clean(classID)
 	local _, raceEn, raceID = Call("UnitRace", "player")
@@ -175,15 +205,19 @@ local function Identity()
 	return id
 end
 
+-- The character's record key in ForeverScribeDB.chars. 0.12: its GUID. Without one (never seen in practice): the key
+-- this character's own per-character file remembers (ForeverScribeCharDB is stored per character by the client, so
+-- it can't belong to another one), else Realm:Name[-Surname]. Records under older keys are left as they are: the
+-- companion splits them (foreverscribe/chars.py).
 local function CharKey(id)
+	if id.guid then return id.guid, false end
+	local saved = type(ForeverScribeCharDB) == "table" and Text(ForeverScribeCharDB.key)
+	if saved then return saved, false end
 	local realm = id.realm or "UnknownRealm"
-	local name = id.name
-	if not name then
-		local guid = Clean((Call("UnitGUID", "player")))
-		name = guid and ("GUID-" .. guid) or "UnknownCharacter"
-	end
-	return realm .. ":" .. name, (id.name == nil)
+	if not id.name then return realm .. ":UnknownCharacter", true end
+	return realm .. ":" .. id.name .. (id.surname and ("-" .. id.surname) or ""), false
 end
+FS.CharKey = CharKey
 
 local function Progress()
 	local p = {}
@@ -516,7 +550,7 @@ end
 function FS.SnapshotFull()
 	if not char then return end
 	local s = char.snapshot
-	s.identity = Identity()
+	s.identity = Identity(s.identity)
 	FS.SnapshotFast()
 	local eq = Equipment()
 	local items, _, free, slots = ScanContainers(BagIDs())
@@ -1276,7 +1310,20 @@ local function Safe(fn, ...)
 	if not ok then FS.errors = (FS.errors or 0) + 1; FS.lastError = tostring(err) end
 end
 
+-- Login-time reads can come back empty (realm name, surname): fill them in once they are there.
+function FS.RefreshIdentity()
+	if not char or state.leaving then return end
+	local s = char.snapshot
+	local prev = s.identity
+	if type(prev) ~= "table" or (prev.realm and prev.surname and prev.guid) then return end
+	s.identity = Identity(prev)
+	if type(ForeverScribeCharDB) == "table" and type(ForeverScribeCharDB.identity) == "table" then
+		for _, k in ipairs({ "realm", "surname" }) do ForeverScribeCharDB.identity[k] = ForeverScribeCharDB.identity[k] or s.identity[k] end
+	end
+end
+
 function FS.ScanAll(silent)
+	Safe(FS.RefreshIdentity)
 	Safe(FS.ScanReputation, silent)
 	Safe(FS.ScanCurrencies, silent)
 	Safe(FS.ScanTitles, silent)
@@ -1329,8 +1376,15 @@ local function NewSessionID()
 end
 
 local function StartCharacter()
-	local id = Identity()
+	local id = Identity(type(ForeverScribeCharDB) == "table" and ForeverScribeCharDB.identity or nil)
 	local key, anonymous = CharKey(id)
+	if not anonymous then
+		-- per-character file: this character's key and identity, read back if the GUID is ever missing at login
+		if type(ForeverScribeCharDB) ~= "table" then ForeverScribeCharDB = {} end
+		ForeverScribeCharDB.key = key
+		ForeverScribeCharDB.identity = { name = id.name, surname = id.surname, realm = id.realm, guid = id.guid, realmID = id.realmID }
+		ForeverScribeCharDB.addonVersion = FS.VERSION
+	end
 	db.chars[key] = db.chars[key] or {}
 	char = db.chars[key]
 	char.key = key
@@ -1957,7 +2011,7 @@ local function describe(ev)
 	return ev.type .. " " .. table.concat(bits, " ")
 end
 
-local HELP = "/scribe (options) | help | status | last [n] | snapshot | errors | played on|off | remind <min>|off | way <x> <y> [zone] [title] | way addon auto|native | go | next | back | route [clear|slots] | npcs [target on|off] | craftprices on|off|debug | minimap [on|off] | guide | live on|off"
+local HELP = "/scribe (options) | help | status | last [n] | snapshot | errors | played on|off | remind <min>|off | way <x> <y> [zone] [title] | way addon auto|native | go | next | back | route [clear|slots] | npcs [target on|off] | craftprices on|off|debug | goonberg on|off|now | minimap [on|off] | guide | live on|off"
 
 local SlashCommand
 function FS.Slash(msg)
@@ -1979,8 +2033,9 @@ function SlashCommand(msg)
 		Print(HELP)
 	elseif cmd == "" or cmd == "status" then
 		if not char then Print("not ready yet") return end
-		Print(string.format("v%s  %s  session %s  events %d (dropped %d)  snapshot %s  errors %d  live %s",
-			FS.VERSION, FS.charKey or "?", tostring(session), #char.events, char.dropped or 0,
+		local who = char.snapshot.identity or {}
+		Print(string.format("v%s  %s%s (%s)  session %s  events %d (dropped %d)  snapshot %s  errors %d  live %s",
+			FS.VERSION, tostring(who.name or "?"), who.surname and (" " .. who.surname) or "", FS.charKey or "?", tostring(session), #char.events, char.dropped or 0,
 			fmtAge(char.snapshot.capturedAt), FS.errors or 0, db.settings.live and "on" or "off"))
 		Print("Data reaches your agent after /reload or logout. /scribe help for commands.")
 	elseif cmd == "last" or cmd == "events" then
@@ -2015,6 +2070,8 @@ function SlashCommand(msg)
 	elseif cmd == "craftprices" or cmd == "craft" or cmd == "craftdebug" then
 		if cmd == "craftdebug" then arg = "debug" end
 		if FS.Craft then FS.Craft.Command(arg) else Print("craft prices need ForeverScribe 0.8 (restart the game after updating)") end
+	elseif cmd == "goonberg" or cmd == "gb" then
+		if FS.GoonbergExport then FS.GoonbergExport.Command(arg) else Print("Goonberg prices for your agent need ForeverScribe 0.12 (restart the game after updating)") end
 	elseif cmd == "minimap" or cmd == "button" then
 		if FS.Minimap then FS.Minimap.Command(arg) else Print("the minimap button needs ForeverScribe 0.10.1 (restart the game after updating)") end
 	elseif cmd == "guide" or cmd == "polestar" then

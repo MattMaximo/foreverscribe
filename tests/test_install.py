@@ -181,6 +181,29 @@ class MacInstaller(unittest.TestCase):
         with open(os.path.join(self.addons, "ForeverScribe", "mine.txt")) as fh:
             self.assertEqual(fh.read(), "user copy", "the pre-existing folder is restored")
 
+    def test_goonberg_default_is_opt_in_and_kept_on_reinstall(self):
+        """0.12: --goonberg writes goonbergExport = true into Defaults.lua (the in-game setting still wins)."""
+        defaults = os.path.join(self.addons, "ForeverScribe", "Defaults.lua")
+        r = self.run_kit("install.sh", "--addon-only")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(defaults) as fh:
+            self.assertIn("goonbergExport = false", fh.read())
+        r = self.run_kit("install.sh", "--addon-only", "--goonberg")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Goonberg prices for your agent: on", r.stdout)
+        with open(defaults) as fh:
+            body = fh.read()
+        self.assertIn("goonbergExport = true", body)
+        self.assertIn("saveReminderMinutes = 0", body)
+        r = self.run_kit("install.sh", "--addon-only", "--remind", "15")
+        with open(defaults) as fh:
+            body = fh.read()
+        self.assertIn("goonbergExport = true", body, "an earlier --goonberg is kept")
+        self.assertIn("saveReminderMinutes = 15", body)
+        r = self.run_kit("install.sh", "--addon-only", "--no-goonberg")
+        with open(defaults) as fh:
+            self.assertIn("goonbergExport = false", fh.read())
+
     def test_live_is_opt_in_and_an_old_default_install_loses_it(self):
         """0.3-0.9 kits installed ForeverScribe_Live and ten route slots by default; 0.10 removes what it put there."""
         # what a 0.9 install left behind: Live + Route01-10 (marked as ours) and a user's own unrelated folder
@@ -310,7 +333,7 @@ class WindowsInstaller(unittest.TestCase):
             self.assertNotIn("-Verb RunAs", src, "never asks for admin")
         with open(self.SCRIPTS[0], encoding="utf-8") as fh:
             src = fh.read()
-        for need in ("-DryRun", "-Uninstall", "-AddonOnly", "-Pair", "-Folder", "-Live", "-NoLive", "Register-ScheduledTask", "/v1/auth-check"):
+        for need in ("-DryRun", "-Uninstall", "-AddonOnly", "-Pair", "-Folder", "-Live", "-NoLive", "-Goonberg", "-NoGoonberg", "Register-ScheduledTask", "/v1/auth-check"):
             self.assertIn(need.lstrip("-") if need.startswith("-") else need, src)
 
     def test_signature_matches_python(self):

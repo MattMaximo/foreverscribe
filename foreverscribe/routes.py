@@ -245,7 +245,7 @@ def in_game(char=None):
         con = store.connect(lc["db"])
         try:
             store.ingest_all(con, lc["sources"], extra=lc["extra"])
-            ck = Q.resolve_char(con, char or lc["default_character"])
+            ck = Q.resolve_char(con, char, default=lc["default_character"])
             if not ck:
                 return {}
             r = con.execute("SELECT type, t, payload FROM events WHERE char_key=? AND type IN ('route_start','route_done')"

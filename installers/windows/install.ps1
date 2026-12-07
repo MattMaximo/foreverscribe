@@ -8,6 +8,7 @@ ForeverScribe game-side installer for Windows (the PC that plays WoW: Forever).
   (-Pair and -Folder can be combined)
 Options: -WowDir DIR   -Remind MINUTES   -Extra "ForeverForge*.lua","Polestar.lua"   -DryRun   -Uninstall
          -Live (also the optional ForeverScribe_Live pixel strip; -NoLive removes it)
+         -Goonberg (save Goonberg Terminal's prices for your agent; -NoGoonberg turns that default off again)
 Run from PowerShell:  powershell -ExecutionPolicy Bypass -File .\install.ps1 -Pair fs1.xxxx
 Touches only: Interface\AddOns\ForeverScribe(_Route01-03, _Live with -Live; removes the retired _Prices), %LOCALAPPDATA%\ForeverScribe\, the "ForeverScribe Sync"
 scheduled task (at logon, your user, no admin). Undo with -Uninstall.
@@ -15,7 +16,7 @@ scheduled task (at logon, your user, no admin). Undo with -Uninstall.
 param(
     [string]$Pair = "", [string]$Folder = "", [string]$WowDir = "", [int]$Remind = -1,
     [string[]]$Extra = @("ForeverForge*.lua", "Polestar.lua"), [switch]$AddonOnly, [switch]$DryRun, [switch]$Uninstall,
-    [switch]$Live, [switch]$NoLive
+    [switch]$Live, [switch]$NoLive, [switch]$Goonberg, [switch]$NoGoonberg
 )
 $ErrorActionPreference = "Stop"
 # Windows PowerShell 5.1 may not offer TLS 1.2 by default; the hosted relay (https) needs it
@@ -70,6 +71,8 @@ $prevMan = $null
 if (Test-Path $Manifest) { $prevMan = Get-Content $Manifest -Raw | ConvertFrom-Json }
 $WantLive = if ($Live) { $true } elseif ($NoLive) { $false } else { [bool]($prevMan -and $prevMan.live) }
 if ($WantLive) { $AddonDirs += "ForeverScribe_Live" } else { $Retired += "ForeverScribe_Live" }
+# Goonberg price export (0.12): off unless asked for; a reinstall keeps an earlier -Goonberg. /scribe goonberg in game wins.
+$WantGoonberg = if ($Goonberg) { $true } elseif ($NoGoonberg) { $false } else { [bool]($prevMan -and $prevMan.goonberg) }
 function Src-Of([string]$d) {
     $a = Join-Path $Kit "addon\$d"
     if (Test-Path (Join-Path $a "$d.toc")) { return $a }
@@ -105,7 +108,7 @@ if (-not $AddonOnly -and -not $pushUrl -and -not $relayUrl -and -not $Folder) {
 if (Get-Process -Name "Wow*" -ErrorAction SilentlyContinue) { Say "Note: WoW is running. Fully quit and restart it to load new addons." }
 
 $ts = Get-Date -Format "yyyyMMdd-HHmmss"
-$man = [ordered]@{ installedAt = $ts; wowDir = $wow; version = "0.11.0"; live = $WantLive }
+$man = [ordered]@{ installedAt = $ts; wowDir = $wow; version = "0.12.0"; live = $WantLive; goonberg = $WantGoonberg }
 if ($prevMan) {
     foreach ($p in $prevMan.PSObject.Properties) { if ($p.Name -like "backup_*") { $man[$p.Name] = $p.Value } }
 }
@@ -146,12 +149,15 @@ foreach ($f in @("prices-checked", ".Prices.lua.keep")) {  # 0.11: no price file
     $p = Join-Path $Support $f
     if (Test-Path $p) { Do-It "remove $p" { Remove-Item $p -Force } }
 }
-if ($Remind -ge 0) {
-    Say "   save reminder: $(if ($Remind -eq 0) { 'off' } else { "every $Remind min without a /reload" })"
+if ($Remind -ge 0 -or $WantGoonberg) {
+    if ($Remind -ge 0) { Say "   save reminder: $(if ($Remind -eq 0) { 'off' } else { "every $Remind min without a /reload" })" }
+    if ($WantGoonberg) { Say "   Goonberg prices for your agent: on (needs the Goonberg Terminal addon; /scribe goonberg off in game)" }
+    $remindMin = [Math]::Max($Remind, 0)
+    $gbLua = if ($WantGoonberg) { "true" } else { "false" }
     Do-It "write Defaults.lua" {
         Set-Content -Path (Join-Path $addons "ForeverScribe\Defaults.lua") -Encoding ASCII -Value @(
-            "-- Written by install.ps1. /scribe remind <min>|off in game overrides it.",
-            "ForeverScribe_Defaults = {", "`tsaveReminderMinutes = $Remind,", "}")
+            "-- Written by install.ps1. /scribe remind <min>|off and /scribe goonberg on|off in game override it.",
+            "ForeverScribe_Defaults = {", "`tsaveReminderMinutes = $remindMin,", "`tgoonbergExport = $gbLua,", "}")
     }
 }
 

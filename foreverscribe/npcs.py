@@ -63,12 +63,13 @@ def _open(char=None):
     store.ingest_all(con, cfg["sources"], extra=cfg["extra"])
     ck = None
     if Q.characters(con):
-        ck = Q.resolve_char(con, char or cfg["default_character"]) if (char or cfg["default_character"]) else None
+        ck = Q.resolve_char(con, char, default=cfg["default_character"]) if (char or cfg["default_character"]) else None
     return con, ck
 
 
 def _rows(con, where="", params=()):
-    return [dict(r) for r in con.execute("SELECT * FROM npc_sightings %s ORDER BY last_seen DESC" % where, params)]
+    return [dict(r) for r in con.execute("SELECT n.*, (SELECT c.name FROM characters c WHERE c.char_key=n.char_key) AS char_name"
+                                         " FROM npc_sightings n %s ORDER BY last_seen DESC" % where, params)]
 
 
 def _spots(row):
@@ -164,7 +165,7 @@ def spots_from(ev):
                 spots.append({"x": round(float(s["x"]), 1), "y": round(float(s["y"]), 1), "floor": "0",
                               "points": int(s.get("n") or 1), "frames": ["confirmed in game"], "seen": s.get("t")})
         spots.sort(key=lambda s: (-s["points"], -(s.get("seen") or 0)))
-        who = best["char_key"].split(":")[-1] if best.get("char_key") else "you"
+        who = best.get("char_name") or (best["char_key"].split(":")[-1] if best.get("char_key") else "you")
         own = ev.get("char") and best["char_key"] == ev["char"]
         src = "confirmed in game by %s, %s (%d visit%s)" % ("this character" if own else who, day(best["last_seen"]),
                                                           best["count"] or 1, "" if (best["count"] or 1) == 1 else "s")
@@ -213,7 +214,7 @@ def listing(char=None, words=None, disagree=False, limit_yards=DISAGREE_YARDS, l
         item = {"npcID": r["npc_id"], "name": r.get("name"), "subtitle": r.get("subtitle"), "mapID": r["map_id"],
                 "zone": (m or {}).get("name") or r.get("zone"), "subzone": r.get("subzone"), "x": round(r["x"], 1),
                 "y": round(r["y"], 1), "visits": r.get("count"), "last_seen": day(r.get("last_seen")),
-                "character": r["char_key"].split(":")[-1], "how": r.get("kind")}
+                "character": r.get("char_name") or r["char_key"].split(":")[-1], "how": r.get("kind")}
         if disagree:
             from . import upstream as UP
             d = UP.draft_row(dict(r), write=True)

@@ -57,6 +57,13 @@ O.Values = {
 			if FS.Minimap and FS.Minimap.Set then FS.Minimap.Set(v) elseif v then settings().minimap = nil else settings().minimap = false end
 		end,
 	},
+	FOREVERSCRIBE_GOONBERG = {
+		type = "boolean", default = false,
+		get = function() return FS.GoonbergExport ~= nil and FS.GoonbergExport.Enabled() end,
+		set = function(v)
+			if FS.GoonbergExport then FS.GoonbergExport.Set(v) else settings().goonbergexport = v and "on" or "off" end
+		end,
+	},
 	-- Slash-command-only settings (not on the panel): /scribe npcs target on|off, /scribe played on|off.
 	FOREVERSCRIBE_NPCTARGET = {
 		type = "boolean", default = true,
@@ -88,7 +95,7 @@ end
 function O.RemindLabel(m) return (m or 0) <= 0 and "Off" or (m .. " min") end
 
 ---------------------------------------------------------------------------
--- Status line (read-only): "v0.11.0 · saved 2 min ago"
+-- Status line (read-only): "v0.12.0 · saved 2 min ago"
 ---------------------------------------------------------------------------
 
 local function now() return (Try(time)) or 0 end
@@ -154,9 +161,11 @@ local function build()
 	end
 
 	-- Short labels only (Matt: "less text"); each control's tooltip holds one short line.
-	header(add, "Crafting")
+	header(add, "Goonberg")
 	local craft = proxy(category, "FOREVERSCRIBE_CRAFTPRICES", "Craft profit")
 	Settings.CreateCheckbox(category, craft, "Profit in the profession window (Goonberg prices).")
+	local gb = proxy(category, "FOREVERSCRIBE_GOONBERG", "Agent AH prices")
+	Settings.CreateCheckbox(category, gb, "Save Goonberg's prices for your agent.")
 
 	header(add, "General")
 	local remind = proxy(category, "FOREVERSCRIBE_REMIND", "Reload reminder")

@@ -66,27 +66,133 @@ def money(c):
 
 
 def characters(con):
+    """Every character, last played first (0.12: one row per real character; names can repeat)."""
     return [dict(r) for r in con.execute(
-        "SELECT * FROM characters ORDER BY COALESCE(MAX(COALESCE(last_captured_at,0), COALESCE(last_live_at,0)), 0) DESC")]
+        "SELECT * FROM characters ORDER BY COALESCE(MAX(COALESCE(last_captured_at,0), COALESCE(last_live_at,0)), 0) DESC,"
+        " char_key")]
 
 
-def resolve_char(con, wanted=None):
+CLASS_NAMES = {"DEATHKNIGHT": "Death Knight", "DEMONHUNTER": "Demon Hunter", "NIGHTELF": "Night Elf",
+               "SCOURGE": "Undead", "BLOODELF": "Blood Elf", "HIGHMOUNTAINTAUREN": "Highmountain Tauren"}
+
+
+def nice(v):
+    """'MAGE' -> 'Mage', 'NightElf' -> 'Night Elf'."""
+    if not v:
+        return ""
+    u = re.sub(r"[^A-Za-z]", "", str(v)).upper()
+    if u in CLASS_NAMES:
+        return CLASS_NAMES[u]
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", str(v)).title() if not str(v).isupper() else str(v).title()
+
+
+def _first_name(r):
+    from .chars import key_parts, is_guid
+    return r.get("name") or (None if is_guid(r["char_key"]) else key_parts(r["char_key"])[1]) or r["char_key"]
+
+
+def char_label(r):
+    """'Pixelpop Sparkwick (Gnome Mage 52)' for a characters row."""
+    name = _first_name(r) + (" " + r["surname"] if r.get("surname") else "")
+    what = " ".join(x for x in (nice(r.get("race")), nice(r.get("class")), str(r["level"]) if r.get("level") else "") if x)
+    return "%s (%s)" % (name, what) if what else name
+
+
+def char_handle(r, rows):
+    """The shortest --char value that picks this character: name, name-class, name-surname, or the key."""
+    name = _first_name(r)
+    same = [x for x in rows if _first_name(x).lower() == name.lower()]
+    if len(same) == 1:
+        return name
+    cls = (r.get("class") or "").lower()
+    if cls and sum(1 for x in same if (x.get("class") or "").lower() == cls) == 1:
+        return "%s-%s" % (name, cls)
+    if r.get("surname") and sum(1 for x in same if (x.get("surname") or "") == r["surname"]) == 1:
+        return "%s-%s" % (name, r["surname"])
+    return r["char_key"]
+
+
+def char_name(con, ck):
+    """Display label for a char_key (summary headers, NPC lists)."""
+    r = con.execute("SELECT * FROM characters WHERE char_key=?", (ck,)).fetchone()
+    return char_label(dict(r)) if r else ck
+
+
+def _fold(v):
+    return re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+
+
+def _matches(r, tokens):
+    """Every extra token names this character's class, race, surname, realm or level."""
+    for t in tokens:
+        if t in (_fold(r.get("class")), _fold(nice(r.get("class"))), _fold(r.get("race")), _fold(r.get("surname")),
+                 _fold(r.get("realm"))):
+            continue
+        if t.isdigit() and r.get("level") == int(t):
+            continue
+        if t.startswith("lvl") and t[3:].isdigit() and r.get("level") == int(t[3:]):
+            continue
+        return False
+    return True
+
+
+def match_chars(con, wanted):
+    """Characters a --char value can mean, last played first: key/GUID, list index (`characters`), name, 'name-class',
+    'name class', 'name-surname', 'Realm:Name', or a class alone."""
+    rows = characters(con)
+    w = str(wanted).strip()
+    lw = w.lower()
+    exact = [r for r in rows if r["char_key"].lower() == lw or (r.get("guid") or "").lower() == lw]
+    if exact:
+        return exact, rows
+    if w.isdigit() and 1 <= int(w) <= len(rows) and not any(_first_name(r) == w for r in rows):
+        return [rows[int(w) - 1]], rows
+    if ":" in w:  # 'Realm:Name' (pre-0.12 keys)
+        realm, _, w = w.rpartition(":")
+        rows_r = [r for r in rows if _fold(r.get("realm")) == _fold(realm) or (r["char_key"].rpartition(":")[0].lower() == realm.lower())]
+        if rows_r:
+            rows = rows_r
+    tokens = [_fold(t) for t in re.split(r"[\s\-/()#,]+", w) if _fold(t)]
+    if not tokens:
+        return [], rows
+    named = [r for r in rows if _fold(_first_name(r)) == tokens[0] or _fold(_first_name(r) + (r.get("surname") or "")) == "".join(tokens[:2])]
+    if named:
+        rest = tokens[1:]
+        out = [r for r in named if _matches(r, rest)]
+        if not out and len(tokens) > 1:  # "name surname" given as two words
+            out = [r for r in named if _fold(_first_name(r) + (r.get("surname") or "")) == "".join(tokens[:2])
+                   and _matches(r, tokens[2:])]
+        return out, rows
+    out = [r for r in rows if _matches(r, tokens)]  # class / race / level alone ("rogue", "mage 52")
+    if out:
+        return out, rows
+    return [r for r in rows if lw in r["char_key"].lower()], rows
+
+
+class Ambiguous(KeyError):
+    pass
+
+
+def resolve_char(con, wanted=None, default=None):
+    """The character a command answers for.
+    wanted (an explicit --char / MCP `character`): must pick exactly one; a repeated name errors with the choices.
+    default (config default_character / FOREVERSCRIBE_CHAR): the last played of the matches.
+    Neither: the last played character."""
     rows = characters(con)
     if not rows:
         return None
-    if not wanted:
+    if not wanted and not default:
         return rows[0]["char_key"]
-    w = wanted.lower()
-    for r in rows:
-        if r["char_key"].lower() == w:
-            return r["char_key"]
-    for r in rows:
-        if (r["name"] or r["char_key"].split(":")[-1]).lower() == w:
-            return r["char_key"]
-    for r in rows:
-        if w in r["char_key"].lower() or w == (r["class"] or "").lower():
-            return r["char_key"]
-    raise KeyError("no character matching %r (known: %s)" % (wanted, ", ".join(r["char_key"] for r in rows)))
+    term = wanted or default
+    found, rows = match_chars(con, term)
+    if not found:
+        raise KeyError("no character matching %r. Known: %s" % (term, "; ".join(
+            "%s --char %s" % (char_label(r), char_handle(r, rows)) for r in rows)))
+    if len(found) > 1 and wanted:
+        raise Ambiguous("%d characters match %r (names can repeat). Pick one with --char:\n%s" % (
+            len(found), wanted, "\n".join("  %d) %s, last seen %s  --char %s" % (
+                rows.index(r) + 1, char_label(r), fmt_time(r.get("last_captured_at")), char_handle(r, rows)) for r in found)))
+    return found[0]["char_key"]
 
 
 def latest_snapshot(con, ck):
@@ -519,7 +625,8 @@ def state(con, ck, now=None):
     played = snap.get("played") or {}
     qc = con.execute("SELECT COUNT(*) AS n FROM quests_completed WHERE char_key=?", (ck,)).fetchone()["n"]
     return {
-        "character": ck, "class": c.get("class"), "race": c.get("race"), "faction": c.get("faction"),
+        "character": char_label(c), "char_key": ck, "name": c.get("name"), "surname": c.get("surname"),
+        "class": c.get("class"), "race": c.get("race"), "faction": c.get("faction"),
         "level": snap.get("level"), "xp": "%s/%s (%.0f%%)" % (xp, xpmax, 100.0 * xp / xpmax) if xp is not None and xpmax else None,
         "rested_xp": snap.get("rested"), "money": money(snap.get("money")),
         "zone": loc.get("zone"), "subzone": loc.get("subzone"),
@@ -582,7 +689,11 @@ def summary(con, ck, now=None, consumer="default", mark=True):
     """HOT tier: compact, context-cheap text block for an agent prompt (target: under ~40 lines)."""
     s = state(con, ck, now)
     f = s["freshness"]
-    lines = ["%s — level %s %s %s (%s)" % (ck, s["level"], s.get("race") or "", s.get("class") or "", s.get("faction") or ""),
+    others = con.execute("SELECT COUNT(*) FROM characters WHERE name=? AND char_key!=?", (s.get("name"), ck)).fetchone()[0]
+    lines = ["%s — level %s %s %s (%s)%s" % (s["character"].split(" (")[0], s["level"], nice(s.get("race")), nice(s.get("class")),
+                                            s.get("faction") or "",
+                                            "; %d other character(s) share this name: pick with --char (see `characters`)"
+                                            % others if others else ""),
              "Data: %s, snapshot %s ago (%s)%s" % (f["status"].upper(), f["snapshot_age"], f["snapshot_at"],
                                                    "; live events %s ago" % f["live_age"] if f.get("live_age") else ""),
              "XP %s, rested %s; money %s" % (s["xp"], s["rested_xp"], s["money"]),

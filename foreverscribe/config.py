@@ -35,7 +35,7 @@ DEFAULTS = {
     "relay": {"url": "", "create_secret": ""},
     "pull": {"ssh_host": "", "ssh_command": "ssh -o BatchMode=yes -o ConnectTimeout=8", "remote_account_dir": ""},
     "sync": {"extra_saved_variables": ["ForeverForge*.lua", "Polestar.lua"]},
-    "ah": {"enabled": False, "wowgg_key": "", "market": "", "cut": ""},
+    "ah": {"enabled": False, "wowgg_key": "", "market": "", "cut": "", "goonberg_max_age_days": 3},
     "wowhead": {"cache_dir": "", "page_dir": "", "extra_page_dirs": []},
     "summary": {"max_lines": 40},
 }

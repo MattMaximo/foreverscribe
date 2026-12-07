@@ -1,4 +1,4 @@
-# ForeverScribe capture matrix (v0.11.0)
+# ForeverScribe capture matrix (v0.12.0)
 
 What the addon records about a character, which Forever API it reads, when, and how sure we are.
 Sources: Forever client 1.60.1.70938 UI source (`research/wow-ui-source-forever`, Gethe/wow-ui-source branch `forever`;
@@ -36,6 +36,7 @@ Forever has its own account progression called **Legacy** (`Blizzard_LegacySyste
 | What | API (Forever) | When captured | Status |
 |---|---|---|---|
 | Identity, level, XP, rested, money, played, location, hearth | UnitName/UnitClass/…, GetBindLocation, RequestTimePlayed | login, /reload, logout, events | doc, seen |
+| Character key (0.12): GUID, surname, realm, server id | `UnitGUID("player")` (the record key), `UnitNameUnmodified` / `UnitName` second value (Forever surname), `GetRealmName` / `GetNormalizedRealmName` (an empty string counts as none; re-read in the follow-up scans, last good value kept), per-character `ForeverScribeCharDB` (remembers the key if the GUID ever reads empty) | login, ScanAll (3 s, 30 s) | doc, seen (realm "" on Forever, 2026-12) |
 | Equipment (item, enchant, stats, durability) | GetInventoryItemLink/ID, C_Item.GetItemStats, GetInventoryItemDurability | login + PLAYER_EQUIPMENT_CHANGED | doc/ui, seen |
 | Bags, reagent bag, keyring, bank tabs | C_Container.* | BAG_UPDATE_DELAYED; bank on BANKFRAME_OPENED | doc, seen (bags) |
 | Quest log + objectives | C_QuestLog.GetInfo/GetQuestObjectives | QUEST_LOG_UPDATE (throttled) | doc, seen |
@@ -163,6 +164,19 @@ ForeverScribe only calls getters; `tests/lua/test_addon.lua` "do-not-touch" fail
 | `ForeverScribe.VendorPrices` (our data file `VendorPrices.lua`), `ForeverScribeDB.vendors` | 0.11: vendor materials | generated from `data/vendor-prices.json` |
 
 Never: `C_TradeSkillUI.CraftRecipe`, the Create / Create All buttons, casting the profession spell, switching the window's page, buying materials, posting the result.
+
+## v0.12: one record per character, Goonberg prices for the agent
+
+Forever characters have a first name and a surname, and several of one account can share the first name. Its
+`GetRealmName()` returns an empty string, so up to 0.11 every same-named character was kept under one `:<name>` record
+(gear of whoever played last, quest histories merged). From 0.12 `ForeverScribeDB.chars` is keyed by
+`UnitGUID("player")` and each snapshot's `identity` carries `guid`, `surname`, `realmID` (the GUID's server id, which is
+also the WTF realm folder), and `realm` only when non-empty. Older records stay in the file untouched; the companion
+splits them by the class/race in each snapshot and hands each part to its GUID character (`foreverscribe/chars.py`).
+
+| What | API | When | Stored |
+|---|---|---|---|
+| Goonberg export (opt-in, `/scribe goonberg on`) | `C_AddOns.IsAddOnLoaded("GoonbergTerminal")` + the global; `GoonbergTerminal:Price(id)`, `:ValuePrice(id)`, `:Item(id).qty`, `:Realm()`, `:CutRate()`, `.Pack:Items(realm)`, `.Pack:Time(realm)`, `.Pack.market`, `.realmKey`, the market's `items` / `watch` / `lastScan` (Goonberg internals: all in raw pcall) | 60 s after login, then at most every 10 min and after `AUCTION_HOUSE_CLOSED`; never in combat (`InCombatLockdown`), 150 items per frame (`C_Timer.After`), cancelled on `PLAYER_LEAVING_WORLD` | `ForeverScribeDB.goonberg.markets[<market>]` `{key, label, packAt, scanAt, exportedAt, n, total, full, cut, by, sig, chunks = {"id,price,usual,qty;…"}}`; ~170 KB for a whole market |
 
 ## v0.11: WoWState parity (all read-only; **unverified** in game until a 0.11 /reload)
 

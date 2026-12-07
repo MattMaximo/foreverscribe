@@ -1,6 +1,6 @@
 
 ForeverScribeDB = {
-	["addonVersion"] = "0.11.0",
+	["addonVersion"] = "0.12.0",
 	["chars"] = {
 		["Forever-Test:Pixelpop"] = {
 			["achievements"] = {
@@ -170,11 +170,11 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:1",
+					["id"] = "1763250000-909d-1:1",
 					["payload"] = {
 						["level"] = 23,
 						["money"] = 123456,
-						["version"] = "0.11.0",
+						["version"] = "0.12.0",
 						["zone"] = "Loch Modan",
 					},
 					["schema"] = 1,
@@ -189,7 +189,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:2",
+					["id"] = "1763250000-909d-1:2",
 					["payload"] = {
 						["from"] = 23,
 						["level"] = 24,
@@ -206,7 +206,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:3",
+					["id"] = "1763250000-909d-1:3",
 					["payload"] = {
 						["items"] = {
 							{
@@ -229,7 +229,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:4",
+					["id"] = "1763250000-909d-1:4",
 					["payload"] = {
 						["itemID"] = 2589,
 						["name"] = "Linen Cloth",
@@ -250,7 +250,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:5",
+					["id"] = "1763250000-909d-1:5",
 					["payload"] = {
 						["itemID"] = 2589,
 						["name"] = "Linen Cloth",
@@ -271,7 +271,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:6",
+					["id"] = "1763250000-909d-1:6",
 					["payload"] = {
 						["from"] = 80,
 						["group"] = "Secondary Skills",
@@ -291,7 +291,7 @@ ForeverScribeDB = {
 						["map"] = 1432,
 						["zone"] = "Loch Modan",
 					},
-					["id"] = "1763250000-3d6a-1:7",
+					["id"] = "1763250000-909d-1:7",
 					["payload"] = {
 						["money"] = 1500,
 						["questID"] = 307,
@@ -478,7 +478,7 @@ ForeverScribeDB = {
 			["sessions"] = {
 				{
 					["events"] = 7,
-					["id"] = "1763250000-3d6a-1",
+					["id"] = "1763250000-909d-1",
 					["last"] = 1763250042,
 					["level"] = 23,
 					["money"] = 123456,
@@ -487,7 +487,7 @@ ForeverScribeDB = {
 				}, -- [1]
 			},
 			["snapshot"] = {
-				["addonVersion"] = "0.11.0",
+				["addonVersion"] = "0.12.0",
 				["aurasAt"] = 1763250030,
 				["bags"] = {
 					["containers"] = {
@@ -682,7 +682,7 @@ ForeverScribeDB = {
 				["questsCompletedAt"] = 1763250045,
 				["rested"] = 500,
 				["resting"] = false,
-				["session"] = "1763250000-3d6a-1",
+				["session"] = "1763250000-909d-1",
 				["skills"] = {
 					{
 						["group"] = "Professions",

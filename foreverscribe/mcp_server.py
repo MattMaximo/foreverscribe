@@ -21,7 +21,9 @@ from . import __version__
 PROTOCOL = "2025-06-18"
 SUPPORTED = ("2025-06-18", "2025-03-26", "2024-11-05")
 
-CHAR = {"type": "string", "description": "character name or Realm:Name (default: the configured or most recent one)"}
+CHAR = {"type": "string", "description": "which character. Names can repeat: use the --char value `characters` lists "
+         "(name, name-class like 'Pixelpop-rogue', name-surname, GUID or list number). Default: the last played. An "
+         "ambiguous name returns the choices instead of guessing."}
 
 
 def _obj(props=None, required=None):
@@ -125,8 +127,12 @@ TOOLS = {
     "import_page": ("Store a markdown copy of a www.wowhead.com/forever page that a wowhead tool asked for (NEED line).",
                     _obj({"url": _s("the URL from the NEED line"), "markdown": _s("the page as markdown")}, ["url", "markdown"]),
                     None),
-    "ah_price": ("Auction-house prices (median, 7d/30d) for items. Off unless the user enabled [ah] in config.",
-                 _obj({"items": {"type": "array", "items": {"type": "string"}}}, ["items"]), lambda a: ["ah"] + list(a["items"])),
+    "ah_price": ("Auction-house prices for items (names or IDs). Prefers Goonberg (in-game): the prices Goonberg Terminal "
+                 "shows the user in game, exported by ForeverScribe when they turned it on; says its date. Falls back to "
+                 "wow.gg when that export is missing or stale and [ah] is enabled. source: auto|goonberg|wowgg.",
+                 _obj({"items": {"type": "array", "items": {"type": "string"}},
+                       "source": {"type": "string", "enum": ["auto", "goonberg", "wowgg"]}}, ["items"]),
+                 lambda a: ["ah"] + (["--source", a["source"]] if a.get("source") else []) + list(a["items"])),
     "waypoint": ("Where an NPC, object or spot is in WoW: Forever, plus ONE chat command to paste that puts a map pin and "
                  "an arrow on it (chosen for the character's loaded addons: ForeverScribe /scribe way, TomTom, Polestar, or "
                  "Forever's native pin). Query: a name with optional zone words ('first aid trainer stormwind'), npc=<id>, "

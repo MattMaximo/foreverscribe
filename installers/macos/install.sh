@@ -8,6 +8,7 @@
 #   (--pair and --folder can be combined: push first, the folder is a backup)
 # Options: --wow-dir DIR   --remind MINUTES (save reminder, 0 = off)   --extra "ForeverForge*.lua Polestar.lua ..."
 #          --live (also the optional ForeverScribe_Live pixel strip; --no-live removes it)   --dry-run (show, change nothing)
+#          --goonberg (save Goonberg Terminal's prices for your agent; --no-goonberg turns that default off again)
 # Touches only: Interface/AddOns/ForeverScribe(_Route01-03, _Live with --live; removes the retired _Prices), ~/Library/Application Support/ForeverScribe/,
 #   ~/Library/LaunchAgents/io.foreverscribe.sync.plist. Undo everything with ./uninstall.sh.
 set -euo pipefail
@@ -26,10 +27,11 @@ ADDON_DIRS="ForeverScribe ForeverScribe_Route01 ForeverScribe_Route02 ForeverScr
 # there; ForeverScribe_Prices, the AH price file retired in 0.11, also when its TOC shows it is ours)
 RETIRED="ForeverScribe_Prices ForeverScribe_Route04 ForeverScribe_Route05 ForeverScribe_Route06 ForeverScribe_Route07 ForeverScribe_Route08 ForeverScribe_Route09 ForeverScribe_Route10"
 LIVE=""   # "" = keep an earlier --live choice, 1 = --live, 0 = --no-live
+GOONBERG=""   # "" = keep an earlier --goonberg choice, 1 = --goonberg, 0 = --no-goonberg
 
 say() { printf '%s\n' "$*"; }
 run() { if [ $DRY -eq 1 ]; then say "  [dry-run] $*"; else "$@"; fi; }
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -42,6 +44,8 @@ while [ $# -gt 0 ]; do
 		--extra) EXTRA="${2-}"; shift ;;
 		--live) LIVE=1 ;;
 		--no-live) LIVE=0 ;;
+		--goonberg) GOONBERG=1 ;;
+		--no-goonberg) GOONBERG=0 ;;
 		-h|--help) usage 0 ;;
 		*) say "unknown option: $1"; usage 2 ;;
 	esac
@@ -58,6 +62,11 @@ if [ -z "$LIVE" ]; then
 fi
 src_of() { if [ -f "$KIT/addon/$1/$1.toc" ]; then echo "$KIT/addon/$1"; else echo "$KIT/optional/$1"; fi; }
 if [ "$LIVE" = 1 ]; then ADDON_DIRS="$ADDON_DIRS ForeverScribe_Live"; else RETIRED="$RETIRED ForeverScribe_Live"; fi
+# Goonberg price export (0.12) is off unless asked for; a reinstall keeps an earlier --goonberg. The player's own
+# /scribe goonberg on|off in game always wins over this default.
+if [ -z "$GOONBERG" ]; then
+	GOONBERG=0; [ -f "$SUPPORT/install-manifest.txt" ] && grep -qx 'goonberg=1' "$SUPPORT/install-manifest.txt" && GOONBERG=1
+fi
 for d in $ADDON_DIRS; do
 	[ -f "$(src_of "$d")/$d.toc" ] || { say "Kit is incomplete: missing addon/$d"; exit 1; }
 done
@@ -92,7 +101,7 @@ fi
 TS="$(date +%Y%m%d-%H%M%S)"
 run mkdir -p "$SUPPORT"
 MANIFEST="$SUPPORT/install-manifest.txt"
-[ $DRY -eq 0 ] && { echo "installed_at=$TS"; echo "wow_dir=$WOW_DIR"; echo "version=0.11.0"; [ "$LIVE" = 1 ] && echo "live=1"; true; } > "$MANIFEST.new"
+[ $DRY -eq 0 ] && { echo "installed_at=$TS"; echo "wow_dir=$WOW_DIR"; echo "version=0.12.0"; [ "$LIVE" = 1 ] && echo "live=1"; [ "$GOONBERG" = 1 ] && echo "goonberg=1"; true; } > "$MANIFEST.new"
 
 # A new pairing (other receiver, relay channel or transport) must get every file once, even ones unchanged since
 # they were delivered somewhere else: forget what was "already pushed".
@@ -122,10 +131,12 @@ for d in $RETIRED; do   # only folders an earlier run of this installer (or an o
 	fi
 done
 run rm -f "$SUPPORT/prices-checked" "$SUPPORT/.Prices.lua.keep"   # 0.11: no price file any more
-if [ -n "$REMIND" ]; then
-	say "   save reminder: every $REMIND min without a /reload"
+if [ -n "$REMIND" ] || [ "$GOONBERG" = 1 ]; then
+	[ -n "$REMIND" ] && say "   save reminder: every $REMIND min without a /reload"
+	[ "$GOONBERG" = 1 ] && say "   Goonberg prices for your agent: on (needs the Goonberg Terminal addon; /scribe goonberg off in game)"
+	GB_LUA=false; [ "$GOONBERG" = 1 ] && GB_LUA=true
 	if [ $DRY -eq 0 ]; then
-		printf -- '-- Written by install.sh. `/scribe remind <min>|off` in game overrides it.\nForeverScribe_Defaults = {\n\tsaveReminderMinutes = %d,\n}\n' "$REMIND" > "$ADDONS/ForeverScribe/Defaults.lua"
+		printf -- '-- Written by install.sh. `/scribe remind <min>|off` and `/scribe goonberg on|off` in game override it.\nForeverScribe_Defaults = {\n\tsaveReminderMinutes = %d,\n\tgoonbergExport = %s,\n}\n' "${REMIND:-0}" "$GB_LUA" > "$ADDONS/ForeverScribe/Defaults.lua"
 	fi
 fi
 if [ $DRY -eq 0 ] && [ -f "$MANIFEST" ]; then grep '^backup_' "$MANIFEST" >> "$MANIFEST.new" || true; fi

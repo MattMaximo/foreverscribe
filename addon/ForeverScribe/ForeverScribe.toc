@@ -2,12 +2,13 @@
 ## Title: ForeverScribe
 ## Notes: Read-only journal for your AI agent, plus craft profit (with Goonberg Terminal) and waypoints. Type /scribe for options.
 ## Author: ForeverScribe contributors
-## Version: 0.11.0
+## Version: 0.12.0
 ## IconTexture: Interface\ICONS\INV_Scroll_04
 ## AddonCompartmentFunc: ForeverScribe_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: ForeverScribe_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: ForeverScribe_OnAddonCompartmentLeave
 ## SavedVariables: ForeverScribeDB
+## SavedVariablesPerCharacter: ForeverScribeCharDB
 ## OptionalDeps: ForeverScribe_Live, Polestar, GoonbergTerminal
 
 Util.lua
@@ -19,6 +20,7 @@ Npcs.lua
 Route.lua
 VendorPrices.lua
 Craft.lua
+Goonberg.lua
 Guide.lua
 Options.lua
 Options.xml

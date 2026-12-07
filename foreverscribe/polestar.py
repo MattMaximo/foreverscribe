@@ -130,15 +130,24 @@ def _fold(s):
 
 
 def match_char(con, realm, name):
-    """The ForeverScribe char_key for a WTF realm/character folder (folder names can drop spaces)."""
-    rows = [r[0] for r in con.execute("SELECT char_key FROM characters").fetchall()]
-    for ck in rows:
-        r, _, n = ck.rpartition(":")
-        if _fold(n) == _fold(name) and _fold(r) == _fold(realm):
-            return ck
-    for ck in rows:
-        if _fold(ck.rpartition(":")[2]) == _fold(name):
-            return ck
+    """The ForeverScribe char_key for a WTF realm/character folder (folder names can drop spaces). On Forever the
+    folders are `<server id>/<Name>-<Surname>` (0.12 records the GUID `Player-<server id>-...` and the surname), and
+    several characters can share a first name: only an unambiguous match is used."""
+    rows = [dict(r) for r in con.execute("SELECT char_key, realm, name, surname, guid FROM characters").fetchall()]
+    first, _, surname = (name or "").partition("-")
+    server = realm if realm and str(realm).isdigit() else None
+    for r in rows:  # GUID server + name + surname
+        g = r.get("guid") or (r["char_key"] if r["char_key"].startswith("Player-") else "")
+        if surname and r.get("surname") and _fold(r["name"]) == _fold(first) and _fold(r["surname"]) == _fold(surname) \
+                and (not server or g.startswith("Player-%s-" % server)):
+            return r["char_key"]
+    for r in rows:  # pre-0.12 keys: Realm:Name
+        rr, _, n = r["char_key"].rpartition(":")
+        if _fold(n) == _fold(name) and _fold(rr) == _fold(realm):
+            return r["char_key"]
+    same = [r for r in rows if _fold(r.get("name") or r["char_key"].rpartition(":")[2].split("#")[0]) == _fold(first or name)]
+    if len(same) == 1:
+        return same[0]["char_key"]
     return "%s:%s" % (realm, name)
 
 
@@ -184,6 +193,25 @@ def ingest(con, path, data, sha, mtime, now=None):
                     (path, scope, acct, ck, sha, int(mtime), now, status, err,
                      json.dumps(summary, default=str, ensure_ascii=False) if summary else None, raw))
     return status
+
+
+def rematch(con):
+    """Point per-character Polestar files at the right character again after characters were split or merged (0.12)."""
+    try:
+        rows = con.execute("SELECT path, char_key FROM polestar_state WHERE scope='char'").fetchall()
+    except Exception:  # no Polestar data yet
+        return 0
+    known = {r[0] for r in con.execute("SELECT char_key FROM characters")}
+    n = 0
+    for path, ck in rows:
+        if ck in known and ck.startswith("Player-"):
+            continue
+        _, realm, char = char_from_path(path, True)
+        new = match_char(con, realm, char) if char else None
+        if new and new != ck:
+            con.execute("UPDATE polestar_state SET char_key=? WHERE path=?", (new, path))
+            n += 1
+    return n
 
 
 def _saved(con, ck):

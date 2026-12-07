@@ -339,10 +339,10 @@ def main(argv=None):
     con = store.connect(lc["db"])
     try:
         store.ingest_all(con, lc["sources"], extra=lc["extra"])
-        ck = Q.resolve_char(con, opt["char"] or lc["default_character"])
+        ck = Q.resolve_char(con, opt["char"], default=lc["default_character"])
         rep = profit_report(con, ck, cfg, " ".join(words) or None, opt["limit"], opt["all"])
     except KeyError as e:
-        print(str(e).strip("'\""))
+        print(e.args[0] if e.args else str(e))
         return 4
     finally:
         con.close()

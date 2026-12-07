@@ -57,6 +57,7 @@ function W.Reset()
 	W.loot = {}
 	W.addonsLoaded = {}
 	W.secretIdentity = false
+	ForeverScribeCharDB, W.charFiles = nil, {} -- the per-character SavedVariables file of whoever is logged in
 	W.ResetV2()
 	if W.ResetV3 then W.ResetV3() end
 	ForeverScribe, ForeverScribe_Codec, ForeverScribeDB = nil, nil, nil
@@ -133,7 +134,10 @@ end
 
 -- Identity / progress ----------------------------------------------------
 local function id(v) if W.secretIdentity then return W.Secret() end return v end
-function UnitName() return id(W.player.name), nil end
+function UnitName() return id(W.player.name), id(W.player.surname) end
+-- Forever (regional unique names): first name + surname. W.player.guid nil = a client without the GUID (pre-0.12 tests).
+function UnitNameUnmodified() return id(W.player.name), id(W.player.surname) end
+function UnitGUID(u) if u == "player" then return id(W.player.guid) end return nil end
 function GetRealmName() return W.player.realm end
 function UnitClass() return id("Mage"), id(W.player.class), 8 end
 function UnitRace() return id("Gnome"), id(W.player.race), 7 end
@@ -633,7 +637,11 @@ function W.Relog(isReload, opts)
 		chunk()
 	end
 	W.time = W.time + (opts.offline or 5)
+	-- per-character SavedVariables: each character has its own file on disk
+	local function who() return tostring(W.player.name) .. "-" .. tostring(W.player.surname) end
+	W.charFiles[who()] = ForeverScribeCharDB
 	if opts.beforeBoot then opts.beforeBoot() end
+	ForeverScribeCharDB = W.charFiles[who()]
 	W.Boot(isReload)
 	return text
 end

@@ -95,7 +95,7 @@ Profession training:
 
 Gold and AH:
 - Their own auctions: `$FS auctions` (owned list from the last AH visit + sold/expired/outbid/won since). Mail and AH payouts: `$FS mail`.
-- Prices: `$FS ah "<item>" ["<item>" ...]` (off unless the user enabled `[ah]` in config; say so if it prints "AH prices are off") → use the median, not min buyout; current vs 30-day median says sell now or hold. Gold on hand is in `summary`.
+- Prices: `$FS ah "<item>" ["<item>" ...]`. 0.12: answers from **Goonberg (in-game)** (the prices Goonberg Terminal shows in game, exported when the user typed `/scribe goonberg on`) while fresh, with its date; else wow.gg when `[ah]` is enabled (median, 7d/30d); `--source goonberg|wowgg` picks one. Goonberg: `usual` = what it's worth, `market` = cheapest listing now. If it prints how to turn prices on, say so; never estimate. Gold on hand is in `summary`.
 
 Talents: `$FS talents` → "what next" comes from not-taken nodes marked "(available now)".
 History and "did I finish X": `$FS history last-session|today|7d`, `$FS quest <id|name>`.
@@ -130,4 +130,5 @@ Never hardcode a spec. `$FS wowhead weights` reads the talent tab with the most 
 - A list page shows 50 rows at most. Use level and quality filters in the path instead of paging.
 - `$FS wowhead` reads telemetry without ingesting. Step 1 (`$FS summary`) is what makes it fresh.
 - `No telemetry for character` means the name is wrong: `$FS characters`.
+- Names can repeat (Forever surnames): `$FS characters` lists each character with its `--char` value (`<name>-<class>`, `<name>-<surname>`, GUID or number). Default = last played. "N characters match" means pick one: ask the user, never guess.
 - If `$FS` prints "No ForeverScribe data yet": `SETUP-FOR-AGENTS.md` in the repo.

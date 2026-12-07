@@ -34,7 +34,7 @@ About 15 minutes. You need WoW: Forever and an AI agent (Claude Desktop/Code, Co
 
 - [ ] 0.10 options: Esc → Options → AddOns → ForeverScribe opens a page (also `/scribe` alone, and the minimap
       button). Untick "Craft profit": the profession window shows none; `/scribe craftprices on` while the page is
-      open flips its box back. One status line: "v0.11.0 · saved …". "Save (/reload)" does a /reload. No label ends
+      open flips its box back. One status line: "v0.12.0 · saved …". "Save (/reload)" does a /reload. No label ends
       in "…".
 - [ ] 0.10.1 minimap button: a round scroll button on the minimap edge. Hover shows the status line, click opens
       the options, drag moves it around the edge (stays there after /reload). "Minimap button" in the options or
@@ -49,6 +49,12 @@ About 15 minutes. You need WoW: Forever and an AI agent (Claude Desktop/Code, Co
 - [ ] 0.11 capture: `/reload`, then ask your agent "what buffs and debuffs do I have?", "show my full character
       sheet" and (hunter/warlock) "how is my pet?": the answers match the game. `foreverscribe equipment` lists your
       bags.
+- [ ] 0.12 characters: log in on two characters with the same first name (if you have them), `/reload` on each:
+      `foreverscribe characters` lists both separately (class, level, last seen); `foreverscribe -c <name>` asks which
+      one; `-c <name>-<class>` picks one. `/scribe status` shows your name, surname and the GUID key.
+- [ ] 0.12 Goonberg prices: with Goonberg Terminal and its Goonberg Data installed, `/scribe goonberg on`, wait a
+      minute (no stutter), `/scribe goonberg` says how many items; `/reload`. Ask your agent the price of an item you
+      can see in Goonberg's tooltip: same numbers, labelled "Goonberg (in-game)" with a date.
 
 ## Ask your agent
 - "What level am I, where am I, and how fresh is your data?"

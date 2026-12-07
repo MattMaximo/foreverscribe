@@ -287,7 +287,7 @@ def character(char=None):
             store.ingest_all(con, cfg["sources"], extra=cfg["extra"])
             if not Q.characters(con):
                 return {}
-            ck = Q.resolve_char(con, char or cfg["default_character"])
+            ck = Q.resolve_char(con, char, default=cfg["default_character"])
             st = Q.state(con, ck)
             snap, _ = Q.latest_snapshot(con, ck)
             ad = Q.cold(con, ck, "addons")

@@ -237,7 +237,7 @@ def draft(target, char=None, write=True):
                          "sighting), /reload, then run this again" % target}
     row = rows[0]
     r = draft_row(row, write)
-    r["character"] = row["char_key"].split(":")[-1]
+    r["character"] = row.get("char_name") or row["char_key"].split(":")[-1]
     return r
 
 

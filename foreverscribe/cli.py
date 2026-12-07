@@ -94,7 +94,7 @@ def cmd_pull(args, con, cfg):
 
 
 def _char(args, con):
-    return Q.resolve_char(con, args.char or args._default_char)
+    return Q.resolve_char(con, args.char, default=args._default_char)
 
 
 def cmd_guide(args, con, cfg):
@@ -107,10 +107,18 @@ def cmd_guide(args, con, cfg):
 def cmd_characters(args, con, cfg):
     rows = Q.characters(con)
     now = Q.now_ts()
-    data = [{"char": r["char_key"], "level": r["level"], "class": r["class"],
-             "freshness": Q.freshness(con, r["char_key"], now)["status"],
-             "snapshot_at": Q.fmt_time(r["last_captured_at"])} for r in rows]
-    out(args, data, "\n".join("%-32s lvl %-3s %-8s %-6s snapshot %s" % (d["char"], d["level"], d["class"], d["freshness"], d["snapshot_at"]) for d in data) or "no characters yet")
+    data = []
+    for i, r in enumerate(rows, 1):
+        data.append({"n": i, "char": Q.char_handle(r, rows), "char_key": r["char_key"], "name": r.get("name"),
+                     "surname": r.get("surname"), "class": r["class"], "race": r.get("race"), "level": r["level"],
+                     "last_seen": Q.fmt_time(max(r.get("last_captured_at") or 0, r.get("last_live_at") or 0) or None),
+                     "freshness": Q.freshness(con, r["char_key"], now)["status"], "default": i == 1})
+    text = "\n".join("%d) %-34s last seen %s (%s)%s   --char %s" % (
+        d["n"], Q.char_label(r), d["last_seen"], d["freshness"], "  [default: last played]" if d["default"] else "",
+        d["char"]) for d, r in zip(data, rows))
+    if text and any(sum(1 for x in rows if (x.get("name") or "") == (r.get("name") or "")) > 1 for r in rows):
+        text += "\nNames repeat: pick a character with --char <value above> (or its number)."
+    out(args, data, text or "no characters yet")
 
 
 def cmd_state(args, con, cfg):
@@ -544,7 +552,8 @@ EPILOG = """more commands:
 def build_parser():
     p = argparse.ArgumentParser(prog="foreverscribe", description=__doc__.split("\n")[0], epilog=EPILOG,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--char", "-c", help="character (name, Realm:Name, or class); default = most recently seen")
+    p.add_argument("--char", "-c", help="character: name, name-class (Pixelpop-rogue), name-surname, GUID or number from "
+                   "`characters`; names can repeat (an ambiguous name lists the choices); default = last played")
     p.add_argument("--json", action="store_true", help="JSON output")
     p.add_argument("--compact", action="store_true", help="single-line JSON")
     p.add_argument("--no-ingest", action="store_true", help="skip the automatic ingest before querying")
@@ -552,7 +561,7 @@ def build_parser():
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("ingest", help="ingest new SavedVariables/live files").add_argument("--verbose", "-v", action="store_true")
     sub.add_parser("pull", help="copy SavedVariables from the game computer over SSH, then ingest").add_argument("--host")
-    sub.add_parser("characters", help="list known characters")
+    sub.add_parser("characters", help="every character (names can repeat): number, name, class, race, level, last seen, --char value")
     sub.add_parser("state", help="level, xp, gold, location, hearth")
     s = sub.add_parser("summary", help="HOT tier: compact context block for an agent (run first)")
     s.add_argument("--peek", action="store_true", help="don't advance the 'new since last check' marker")
@@ -664,7 +673,7 @@ def main(argv=None):
         rc = COMMANDS[args.cmd](args, con, cfg)
         return rc or 0
     except KeyError as e:
-        print(str(e).strip("'\""))
+        print(e.args[0] if e.args else str(e))
         return 4
     except ValueError as e:
         print(str(e))

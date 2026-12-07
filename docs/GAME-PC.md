@@ -16,7 +16,8 @@ Open Terminal in this folder, then one of:
 ```
 
 Options: `--wow-dir "/Applications/World of Warcraft/_forever_"` (if WoW lives elsewhere), `--remind 30`
-(one chat line after 30 min without a save; `/scribe remind off` stops it), `--dry-run` (show, change nothing).
+(one chat line after 30 min without a save; `/scribe remind off` stops it), `--goonberg` / `-Goonberg` (0.12: save
+Goonberg Terminal's prices for your agent; `/scribe goonberg off` in game), `--dry-run` (show, change nothing).
 Undo everything: `./uninstall.sh`.
 
 ## Windows
@@ -46,7 +47,7 @@ the edge, `/scribe minimap` hides it), the minimap's addons menu, or just `/scri
 (off/15/30/60 min), waypoint arrow (Auto/Game), minimap button, and one status line (version, last save). Every switch is the same setting as its slash command; NPC targeting notes and
 the login /played request stay slash-only (`/scribe npcs target on|off`, `/scribe played on|off`).
 
-In-game commands (`/scribe` or `/fs`): `help | status | last [n] | snapshot | errors | remind <min>|off | played on|off | craftprices on|off|debug | craftdebug | minimap [on|off] | way <x> <y> [zone] [title]` (map pin + arrow; `way clear`, `way addon auto|native`) | `npcs` (NPCs noted; `npcs target off`) | `live on|off` (only with the optional Live addon).
+In-game commands (`/scribe` or `/fs`): `help | status | last [n] | snapshot | errors | remind <min>|off | played on|off | craftprices on|off|debug | craftdebug | goonberg on|off|now | minimap [on|off] | way <x> <y> [zone] [title]` (map pin + arrow; `way clear`, `way addon auto|native`) | `npcs` (NPCs noted; `npcs target off`) | `live on|off` (only with the optional Live addon).
 
 Routes from your agent: `/fs go` loads the route it wrote (arrow to each stop, next stop on arrival), `/fs next`,
 `/fs back`, `/fs route` (list), `/fs route clear`. Bind `/fs go` and "next stop" under Esc > Options > Keybindings >

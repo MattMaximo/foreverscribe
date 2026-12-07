@@ -17,6 +17,8 @@ import os
 import sqlite3
 import time
 
+from . import chars
+from .goonberg import SCHEMA as GOONBERG_SCHEMA
 from .svparse import SVParseError, parse_file
 
 SCHEMA_VERSION = 1
@@ -214,6 +216,10 @@ def _store_npcs(con, char_key, npcs, now):
 
 def _migrate(con):
     """Columns added after a table first shipped (CREATE TABLE IF NOT EXISTS never adds them)."""
+    ccols = {r[1] for r in con.execute("PRAGMA table_info(characters)")}
+    for col in ("guid", "surname"):  # 0.12: one record per real character (chars.py)
+        if col not in ccols:
+            con.execute("ALTER TABLE characters ADD COLUMN %s TEXT" % col)
     cols = {r[1] for r in con.execute("PRAGMA table_info(recipes)")}
     if "output_qty" not in cols:  # 0.8: how many items one craft makes (craft profit)
         con.execute("ALTER TABLE recipes ADD COLUMN output_qty INTEGER")
@@ -228,9 +234,13 @@ def connect(path):
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
+    con.executescript(GOONBERG_SCHEMA)
+    chars.ensure_schema(con)
     _migrate(con)
     con.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
     con.commit()
+    # 0.12: split characters that older addon versions merged by name (backs the file up first; runs once)
+    chars.migrate(con, None if path == ":memory:" else os.path.abspath(path))
     return con
 
 
@@ -321,13 +331,15 @@ def _degraded(snap):
 
 def _apply_current(con, char_key, c, snap, captured_at, now):
     """Replace the 'current state' tables from the newest snapshot."""
-    ident = snap.get("identity") or {}
-    realm, _, name = char_key.partition(":")
+    ident = chars.ident(snap)
+    realm, name = (None, None) if chars.is_guid(char_key) else chars.key_parts(char_key)
     con.execute(
-        "UPDATE characters SET realm=?, name=?, class=COALESCE(?, class), race=COALESCE(?, race),"
-        " faction=COALESCE(?, faction), level=?, last_captured_at=? WHERE char_key=?",
-        (realm, name, ident.get("class"), ident.get("race"), ident.get("faction"), snap.get("level"),
-         captured_at, char_key))
+        "UPDATE characters SET realm=COALESCE(?, realm, ?), name=COALESCE(?, ?, name), class=COALESCE(?, class),"
+        " race=COALESCE(?, race), faction=COALESCE(?, faction), level=?, last_captured_at=?,"
+        " guid=COALESCE(?, guid), surname=COALESCE(?, surname) WHERE char_key=?",
+        (ident["realm"], realm or None, ident["name"], name, ident["class"], ident["race"], ident["faction"],
+         snap.get("level"), captured_at, ident["guid"] or (char_key if chars.is_guid(char_key) else None),
+         ident["surname"], char_key))
 
     con.execute("DELETE FROM items WHERE char_key=? AND location IN ('bags','equipped')", (char_key,))
     for slot, it in _as_dict(snap.get("equipment")).items():
@@ -424,6 +436,16 @@ def ingest_sv_file(con, path, now=None):
     try:
         parsed, _ = parse_file(path)
         root = parsed.get("ForeverScribeDB")
+        if root is None and isinstance(parsed.get("ForeverScribeCharDB"), dict):
+            # 0.12's per-character file (WTF/Account/<acct>/<realm>/<char>/SavedVariables/ForeverScribe.lua): it only
+            # remembers that character's key; everything else is in the account file.
+            con.execute(
+                "INSERT INTO ingest_runs (started_at, finished_at, source_path, kind, sha256, size, status, chars,"
+                " events_new, events_dup, error) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (started, int(time.time()), path, "sv-char", sha, len(data), "ok", 0, 0, 0, None))
+            con.commit()
+            res.update(status="ok", kind="sv-char")
+            return res
         if not isinstance(root, dict) or not isinstance(root.get("chars"), dict):
             raise SVParseError("no ForeverScribeDB.chars table")
     except (SVParseError, RecursionError, ValueError) as e:
@@ -491,6 +513,15 @@ def ingest_sv_file(con, path, now=None):
                              s.get("levelEnd"), s.get("xp"), s.get("xpEnd"), s.get("money"), s.get("moneyEnd"),
                              s.get("events")))
                 _touch_char(con, char_key, now)
+                # 0.12: one record per real character. A GUID record takes over older records of the same character;
+                # an older record that held several characters (same name, pre-0.12) is split / sent where it went.
+                if chars.is_guid(char_key):
+                    chars.adopt(con, char_key, snap, now)
+                else:
+                    chars.split(con, char_key, now)
+            if isinstance(root.get("goonberg"), dict):
+                from . import goonberg
+                res["goonberg_markets"] = goonberg.ingest(con, root["goonberg"], now)
             con.execute(
                 "INSERT INTO ingest_runs (started_at, finished_at, source_path, kind, sha256, size, status, chars,"
                 " events_new, events_dup, error) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -552,6 +583,8 @@ def ingest_live_file(con, path, now=None):
                             (int(captured), ck))
         for ck in touched:
             _touch_char(con, ck, now)
+            if not chars.is_guid(ck):
+                chars.split(con, ck, now)
         con.execute("INSERT OR REPLACE INTO live_offsets (path, offset, inode) VALUES (?,?,?)",
                     (path, offset + end + 1, st.st_ino))
         con.execute(

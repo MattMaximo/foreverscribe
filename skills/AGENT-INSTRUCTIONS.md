@@ -9,6 +9,11 @@ same names as `foreverscribe <command>`.
 1. Call `summary` first. It refreshes the data, says how old it is, and lists what is new since your last check
    (auction sales/expiries/outbids/wins, new mail, level-ups, rare drops, deaths). If it says STALE, say so and
    suggest `/reload` in game (WoW only saves on /reload, logout or quit).
+   Which character: by default the one played last. **Names can repeat** on Forever (several characters can be
+   called the same; a surname tells them apart). If the user means another one, or `summary` says other characters
+   share the name, call `characters` and pass the `--char` value it lists as `character` (e.g. `Pixelpop-rogue`,
+   `Pixelpop-Sparkwick`, a GUID or its list number). An ambiguous name returns the choices: ask the user which one
+   (one line, name + class + level) instead of guessing.
 2. Call one focused tool for the question:
    - gear / "is this an upgrade": `equipment` (also durability and equipped bags), `compare`, `gear`, `rate`
    - "my stats" / "why am I missing": `stats` (the full character sheet: attack power and armor parts, weapon
@@ -20,7 +25,7 @@ same names as `foreverscribe <command>`.
      `wowhead` with `vendor <npcID>` (judged for their spec, gear and recipes)
    - crafting: `professions` (recipes=true), `craft`
    - quests / leveling: `quest <id|name>` (always check before recommending one), `wowhead page quests/...`
-   - money: `auctions`, `mail`, `currencies`, `ah_price` (off unless they enabled it)
+   - money: `auctions`, `mail`, `currencies`, `ah_price` (see "Prices" below)
    - progress: `reputation`, `talents`, `achievements`, `explored`, `collections`, `history`, `dungeons`, `lockouts`
    - "where is X": `waypoint` (name + optional zone words, npc=<id>, or "x y zone") — see below
    - "take me to A, then B": `route` (add each stop, show, write), then tell them to press `/fs go`
@@ -52,6 +57,15 @@ its skill-up colour (orange/yellow/green raise the skill, gray doesn't). Answer 
 sells for = profit". Recipes it lists under "Can't price" have no profit number (bind on pickup, no listings, a
 material with no price): say why, never estimate one. In game the profession window shows its own numbers from the
 Goonberg Terminal addon (if they use it), so the two can differ a little; say which one you are quoting.
+
+## Prices (`ah_price`)
+
+`ah_price` answers with **Goonberg (in-game)** prices when the user turned the export on in game (`/scribe goonberg on`
+with the Goonberg Terminal addon): the same numbers Goonberg shows them in game (its daily Blizzard AH data for their
+market plus their own scans). Say the source and its date ("Goonberg, prices from yesterday 14:00"). `market` = the
+cheapest listings now; `usual` = its recent typical price (use it for "what is it worth"). If it says STALE, say how
+old. Without the export it uses wow.gg when the user enabled `[ah]`; if both are off it says how to turn them on:
+pass that on, don't estimate prices.
 
 ## Routes
 

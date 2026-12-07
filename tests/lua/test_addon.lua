@@ -777,6 +777,250 @@ test("v2 size bound: SavedVariables stays bounded at the caps", function()
 	truthy(worst < 2048 * 1024, "worst case size " .. worst)
 end)
 
+
+-- v0.12: one record per real character (names repeat on Forever) ---------------
+local GUID_MAGE, GUID_ROGUE = "Player-9999-0000A1B2", "Player-9999-0000C3D4"
+
+local function foreverChar(p) -- a Forever character: GUID, surname, empty realm name
+	W.player.guid, W.player.surname, W.player.realm = p.guid, p.surname, ""
+	if p.class then W.player.class, W.player.level = p.class, p.level end
+end
+
+test("v12 identity: GUID is the key; surname kept; an empty realm name is no realm", function()
+	foreverChar({ guid = GUID_MAGE, surname = "Sparkwick" })
+	W.Boot()
+	eq(ForeverScribe.charKey, GUID_MAGE)
+	local id = C().snapshot.identity
+	eq(id.guid, GUID_MAGE); eq(id.surname, "Sparkwick"); eq(id.realm, nil, "\"\" is not a realm"); eq(id.realmID, 9999)
+	eq(ForeverScribeCharDB.key, GUID_MAGE, "per-character file remembers the key")
+	eq(ForeverScribeCharDB.identity.surname, "Sparkwick")
+end)
+
+test("v12 two characters with the same name never share a record", function()
+	foreverChar({ guid = GUID_MAGE, surname = "Sparkwick" })
+	W.Boot()
+	W.player.level = 24; W.Fire("PLAYER_LEVEL_UP", 24)
+	W.Relog(false, { beforeBoot = function() foreverChar({ guid = GUID_ROGUE, surname = "Quickstep", class = "ROGUE", level = 9 }) end })
+	eq(ForeverScribe.charKey, GUID_ROGUE)
+	local mage, rogue = ForeverScribeDB.chars[GUID_MAGE], ForeverScribeDB.chars[GUID_ROGUE]
+	eq(mage.snapshot.identity.class, "MAGE"); eq(mage.snapshot.level, 24)
+	eq(rogue.snapshot.identity.class, "ROGUE"); eq(rogue.snapshot.level, 9); eq(rogue.snapshot.identity.name, "Pixelpop")
+	eq(#rogue.events, 1, "only the rogue's SESSION_START")
+	eq(ForeverScribeCharDB.key, GUID_ROGUE, "the rogue's own per-character file")
+	-- back to the mage: same record again
+	W.Relog(false, { beforeBoot = function() foreverChar({ guid = GUID_MAGE, surname = "Sparkwick", class = "MAGE", level = 24 }) end })
+	eq(ForeverScribe.charKey, GUID_MAGE); eq(#C().sessions, 2)
+end)
+
+test("v12 GUID unreadable at login: the per-character file's key, never another character's record", function()
+	foreverChar({ guid = GUID_MAGE, surname = "Sparkwick" })
+	W.Boot()
+	W.Relog(false, { beforeBoot = function() W.player.guid = nil end })
+	eq(ForeverScribe.charKey, GUID_MAGE, "key from ForeverScribeCharDB")
+	eq(C().snapshot.identity.guid, GUID_MAGE, "last good GUID kept")
+	-- a brand-new character without a GUID: name + surname, not the bare first name
+	dofile(ROOT .. "tests/lua/wow_stub.lua"); W.Reset(); W.ROOT = ROOT
+	foreverChar({ surname = "Quickstep" })
+	W.Boot()
+	eq(ForeverScribe.charKey, "UnknownRealm:Pixelpop-Quickstep")
+end)
+
+test("v12 realm read empty at login, there later: filled in by the follow-up scan", function()
+	foreverChar({ guid = GUID_MAGE, surname = "Sparkwick" })
+	W.Boot()
+	eq(C().snapshot.identity.realm, nil)
+	W.player.realm = "Forever-Test"
+	W.Advance(31) -- second ScanAll ~30 s after login
+	eq(C().snapshot.identity.realm, "Forever-Test")
+	eq(ForeverScribe.charKey, GUID_MAGE, "the key doesn't change")
+	-- and an empty read later never wipes it
+	W.player.realm = ""
+	ForeverScribe.SnapshotFull()
+	eq(C().snapshot.identity.realm, "Forever-Test")
+end)
+
+test("v12 an older merged record is left as it is (the companion splits it)", function()
+	W.Boot() -- pre-0.12-style key: no GUID
+	local old = ForeverScribe.charKey
+	eq(old, "Forever-Test:Pixelpop")
+	W.Relog(false, { beforeBoot = function() foreverChar({ guid = GUID_MAGE, surname = "Sparkwick" }); ForeverScribeCharDB = nil end })
+	eq(ForeverScribe.charKey, GUID_MAGE)
+	truthy(ForeverScribeDB.chars[old] and #ForeverScribeDB.chars[old].events == 1, "old record kept, untouched")
+end)
+
+-- v0.12: Goonberg Terminal's prices exported for the agent ----------------------
+local GB = ForeverScribe -- (re-read after each boot)
+local function goonMarket(n, opts)
+	opts = opts or {}
+	W.Goonberg()
+	local T = GoonbergTerminal
+	local realm = { items = {}, watch = { [70001] = true }, lastScan = W.time - 3600 }
+	local pack = {}
+	for i = 1, n do
+		local id = 50000 + i
+		W.gb.price[id] = 1000 + i
+		W.gb.value[id] = 900 + i
+		pack[id] = "x"
+	end
+	W.gb.price[70001] = 5000; W.gb.value[70001] = 4000 -- only on the watch list
+	W.gb.price[2589], W.gb.value[2589] = 12, 10 -- your own scan of Linen Cloth (in the stub's bags)
+	realm.items[2589] = { mkt = 12, qty = 300 }
+	W.gb.qty = { [2589] = 300 }
+	for i = 1, n do W.gb.qty[50000 + i] = i end
+	T.realmKey = "US PvP - Alliance"
+	T.Pack = { market = "US PvP - Alliance", Items = function(self, r) if opts.noPack then error("internals changed") end return pack end,
+		Time = function(self, r) return W.time - 7200 end }
+	T.Realm = function(self) if opts.noRealm then error("no realm") end return realm end
+	T.Item = function(self, id) local q = W.gb.qty[id]; if q then return { qty = q } end end
+	return T, realm
+end
+local function lc() return W.chat[#W.chat] or "" end
+local function exportOf() return ForeverScribeDB.goonberg and ForeverScribeDB.goonberg.markets["US PvP - Alliance"] end
+local function exported(m)
+	local out = {}
+	for _, ch in ipairs(m.chunks) do
+		for ent in ch:gmatch("[^;]+") do
+			local id, p, u, q = ent:match("^(%d+),(%d+),(%d*),(%d*)$")
+			truthy(id, "entry format " .. ent)
+			out[tonumber(id)] = { tonumber(p), tonumber(u), tonumber(q) }
+		end
+	end
+	return out
+end
+
+test("v12 goonberg export is off by default: nothing saved, no Goonberg calls", function()
+	goonMarket(20)
+	local calls = 0
+	local p = GoonbergTerminal.Price
+	GoonbergTerminal.Price = function(...) calls = calls + 1; return p(...) end
+	W.Boot(); W.Advance(700)
+	eq(ForeverScribeDB.goonberg, nil); eq(calls, 0)
+	eq(ForeverScribe.Options.Get("FOREVERSCRIBE_GOONBERG"), false)
+end)
+
+test("v12 goonberg export on: whole market saved in chunks after the first minute, priced by Goonberg", function()
+	goonMarket(30)
+	W.Boot()
+	ForeverScribe.Slash("goonberg on")
+	eq(ForeverScribeDB.settings.goonbergexport, "on")
+	W.Advance(70)
+	local m = exportOf()
+	truthy(m, "exported")
+	eq(m.label, "US PvP - Alliance"); truthy(m.packAt and m.packAt > 0 and m.scanAt and m.exportedAt, "data times")
+	eq(m.full, true); eq(m.by, ForeverScribe.charKey); eq(m.cut, 0.05)
+	local e = exported(m)
+	eq(e[50001][1], 1001); eq(e[50001][2], 901); eq(e[50001][3], 1)
+	eq(e[2589][1], 12, "own scans"); eq(e[2589][3], 300)
+	eq(e[70001][1], 5000, "watch list")
+	eq(m.n, 32)
+	truthy((ForeverScribe.errors or 0) == 0, "no errors: " .. tostring(ForeverScribe.lastError))
+	ForeverScribe.Slash("goonberg")
+	truthy(lc():find("32 items", 1, true), lc())
+end)
+
+test("v12 goonberg export: Goonberg not loaded -> nothing saved, status says so", function()
+	W.Boot()
+	ForeverScribe.Slash("goonberg on"); W.Advance(700)
+	eq(ForeverScribeDB.goonberg, nil)
+	ForeverScribe.Slash("goonberg status")
+	truthy(lc():find("isn't loaded", 1, true), lc())
+	-- the global without the addon loaded counts as not loaded
+	dofile(ROOT .. "tests/lua/wow_stub.lua"); W.Reset(); W.ROOT = ROOT
+	W.Goonberg({ loaded = false }); W.Boot(); ForeverScribe.Slash("goonberg on"); W.Advance(700)
+	eq(ForeverScribeDB.goonberg, nil)
+end)
+
+test("v12 goonberg export: a raising Price/ValuePrice/Item or private lists means no price, never an error", function()
+	goonMarket(10, { noPack = true })
+	W.gb.fail.ValuePrice = true
+	GoonbergTerminal.Item = function() error("Item broke") end
+	local p = GoonbergTerminal.Price
+	GoonbergTerminal.Price = function(self, id) if id == 2589 then error("Price broke") end return p(self, id) end
+	W.Boot(); ForeverScribe.Slash("goonberg on"); W.Advance(70)
+	local m = exportOf()
+	truthy(m, "exported what it could")
+	eq(m.full, false, "pack list unreadable: not the whole market")
+	local e = exported(m)
+	eq(e[2589], nil, "raising Price = no price"); eq(e[70001][1], 5000); eq(e[70001][2], nil, "raising ValuePrice = no usual")
+	eq(ForeverScribe.errors or 0, 0, tostring(ForeverScribe.lastError))
+	-- Realm() itself raising: still no error, still the items that matter
+	dofile(ROOT .. "tests/lua/wow_stub.lua"); W.Reset(); W.ROOT = ROOT
+	goonMarket(5, { noRealm = true }); W.gb.price[2589] = 11
+	W.Boot(); ForeverScribe.Slash("goonberg on"); W.Advance(70)
+	m = exportOf(); truthy(m); eq(exported(m)[2589][1], 11, "bag item priced"); eq(ForeverScribe.errors or 0, 0)
+end)
+
+test("v12 goonberg export: spread over frames, paused in combat, at most every 10 min, logout keeps the last one", function()
+	goonMarket(1000)
+	W.Boot(); ForeverScribe.Slash("goonberg on")
+	local G = ForeverScribe.GoonbergExport
+	W.combat = true
+	W.Advance(70)
+	eq(exportOf(), nil, "nothing while in combat")
+	W.combat = false
+	W.Advance(10)
+	local m = exportOf(); truthy(m, "exported after combat")
+	truthy(G.last.frames >= math.ceil(1002 / G.BATCH), "spread over frames: " .. tostring(G.last.frames))
+	local first = m.exportedAt
+	W.gb.price[50001] = 7777
+	W.Fire("AUCTION_HOUSE_CLOSED"); W.Advance(60)
+	eq(exportOf().exportedAt, first, "not again within 10 minutes")
+	W.Advance(600)
+	truthy(exportOf().exportedAt > first, "the next one after 10 minutes"); eq(exported(exportOf())[50001][1], 7777)
+	-- logout mid-export: the last complete export stays
+	local before = exportOf()
+	ForeverScribe.Slash("goonberg now")
+	W.Fire("PLAYER_LEAVING_WORLD"); W.Fire("PLAYER_LOGOUT"); W.Advance(5)
+	eq(exportOf(), before, "half an export never replaces a full one")
+	-- off stops it
+	ForeverScribe.GoonbergExport.Set(false); eq(ForeverScribeDB.settings.goonbergexport, "off")
+end)
+
+test("v12 goonberg export: a market over the cap keeps the items that matter, then the most listed", function()
+	goonMarket(300)
+	local G
+	W.Boot(); G = ForeverScribe.GoonbergExport
+	G.MAX_ITEMS, G.CHUNK = 50, 7
+	ForeverScribe.Slash("goonberg on"); W.Advance(70)
+	local m = exportOf()
+	eq(m.n, 50); eq(m.total, 302); eq(m.full, false)
+	eq(#m.chunks, math.ceil(50 / 7), "chunked")
+	local e = exported(m)
+	truthy(e[2589] and e[70001], "bag item and watch list kept")
+	truthy(e[50300] and e[50253] and not e[50001], "then by quantity listed")
+end)
+
+test("v12 goonberg export: installer default (--goonberg) turns it on until the player turns it off", function()
+	goonMarket(3)
+	W.Boot()
+	ForeverScribe_Defaults = { saveReminderMinutes = 0, goonbergExport = true } -- what install.sh --goonberg writes
+	W.Advance(70)
+	truthy(exportOf(), "on from Defaults.lua")
+	ForeverScribe.Slash("goonberg off"); eq(ForeverScribe.GoonbergExport.Enabled(), false)
+	ForeverScribe_Defaults = nil
+end)
+
+test("v12 goonberg export size: a whole Forever market (~7,500 items)", function()
+	goonMarket(7500)
+	for i = 1, 7500 do local id = 50000 + i; W.gb.price[id] = 15000 + i * 37; W.gb.value[id] = 14000 + i * 31; W.gb.qty[id] = i % 400 end
+	W.Boot(); ForeverScribe.Slash("goonberg on"); W.Advance(70)
+	local m = exportOf()
+	eq(m.n, 7502)
+	local bytes = #W.SerializeSV("x", ForeverScribeDB.goonberg)
+	print(string.format("\nGoonberg export: %d items, %d chunks, %.0f KB in SavedVariables, %d frames", m.n, #m.chunks, bytes / 1024, ForeverScribe.GoonbergExport.last.frames))
+	local f = io.open((os.getenv("TMPDIR") or "/tmp") .. "/foreverscribe-goonberg-size.txt", "w")
+	if f then f:write(string.format("items=%d bytes=%d\n", m.n, bytes)); f:close() end
+	truthy(bytes < 400 * 1024, "export size " .. bytes)
+end)
+
+test("v12 goonberg source: only Goonberg's global, in pcall; no network, chat or Blizzard frames", function()
+	local src = assert(io.open(ROOT .. "addon/ForeverScribe/Goonberg.lua")):read("*a"):gsub("%-%-[^\n]*", "")
+	for _, bad in ipairs({ "SendChatMessage", "SendAddonMessage", "C_ChatInfo", "ReloadUI", "hooksecurefunc", "HookScript",
+		"EventRegistry", "C_AuctionHouse", "LoadAddOn" }) do
+		truthy(not src:find(bad, 1, true), "Goonberg.lua must not use " .. bad)
+	end
+end)
+
 -- Fixture generation for the Python companion tests --------------------------
 -- v0.4 waypoints -------------------------------------------------------------
 local function lastChat() return W.chat[#W.chat] or "" end
@@ -1569,7 +1813,7 @@ test("options: without the Settings API there is no panel; /scribe prints status
 	eq(Settings, nil)
 	eq(ForeverScribe.Options.Register(), false)
 	ForeverScribe.Slash("")
-	truthy(table.concat(W.chat, "\n"):find("v0.11.0", 1, true), "status line instead of a panel")
+	truthy(table.concat(W.chat, "\n"):find("v0.12.0", 1, true), "status line instead of a panel")
 	ForeverScribe_OnAddonCompartmentClick("ForeverScribe", "LeftButton")
 	ForeverScribe_OnAddonCompartmentEnter("ForeverScribe", UIParent)
 	ForeverScribe_OnAddonCompartmentLeave("ForeverScribe", UIParent)
@@ -1593,7 +1837,7 @@ test("options: registers one AddOns category with the toggles, dropdowns and sta
 	eq(#S.categories, 1); eq(S.categories[1].name, "ForeverScribe")
 	eq(#S.addOnCategories, 1, "listed under AddOns"); eq(S.addOnCategories[1], S.categories[1])
 	local rows = table.concat(kinds(), " | ")
-	eq(rows, "# Crafting | Craft profit | # General | Reload reminder | "
+	eq(rows, "# Goonberg | Craft profit | Agent AH prices | # General | Reload reminder | "
 		.. "Waypoint arrow | Minimap button | # Status | ForeverScribeStatusLineTemplate | ", "panel rows, in order (the button row has no label)")
 	-- short text: labels and dropdown choices fit without "…"; each tooltip is one short line
 	for _, i in ipairs(W.SettingsRows()) do
@@ -1661,7 +1905,7 @@ test("options: /scribe opens the panel; /scribe help lists commands; combat says
 	ForeverScribe.Slash("help")
 	truthy(not lastChat():find("tooltip", 1, true) and lastChat():find("craftprices on|off|debug", 1, true), lastChat())
 	ForeverScribe.Slash("status")
-	truthy(table.concat(W.chat, "\n"):find("v0.11.0", 1, true))
+	truthy(table.concat(W.chat, "\n"):find("v0.12.0", 1, true))
 	W.combat = true
 	ForeverScribe.Slash("")
 	eq(#S.opened, 1, "not opened in combat")
@@ -1672,13 +1916,13 @@ end)
 test("options: one short status line (version, last save); no price age any more", function()
 	W.FakeSettings()
 	W.Boot()
-	eq(table.concat(W.RenderStatusRows(), "|"), "v0.11.0 · saved just now")
+	eq(table.concat(W.RenderStatusRows(), "|"), "v0.12.0 · saved just now")
 	W.time = W.time + 20 * 60
 	local rows = W.RenderStatusRows()
 	eq(#rows, 1, table.concat(rows, "|"))
-	eq(rows[1], "v0.11.0 · saved 20 min ago")
+	eq(rows[1], "v0.12.0 · saved 20 min ago")
 	W.time = W.time + 3 * 3600
-	eq(W.RenderStatusRows()[1], "v0.11.0 · saved 3 h ago")
+	eq(W.RenderStatusRows()[1], "v0.12.0 · saved 3 h ago")
 	-- the save button reloads only when clicked
 	local button
 	for _, i in ipairs(W.SettingsRows()) do if i.kind == "button" then button = i end end
@@ -1700,7 +1944,7 @@ test("compartment: TOC points at real globals; click opens the panel, hover show
 	for _, l in ipairs(GameTooltip.lines or {}) do seen[#seen + 1] = tostring(l.left) end
 	local text = table.concat(seen, "\n")
 	truthy(text:find("ForeverScribe", 1, true) and text:find("Click: options", 1, true), text)
-	truthy(text:find("v0.11.0 · saved", 1, true), text)
+	truthy(text:find("v0.12.0 · saved", 1, true), text)
 	_G[W.TocField("ForeverScribe", "AddonCompartmentFuncOnLeave")]("ForeverScribe", UIParent)
 	eq(ForeverScribe.errors or 0, 0, tostring(ForeverScribe.lastError))
 end)
@@ -1718,7 +1962,7 @@ test("addon list: every shipped addon has an icon and a readable title grouped u
 	for _, n in ipairs({ "ForeverScribe", "ForeverScribe_Route01", "ForeverScribe_Live" }) do
 		truthy(#W.TocField(n, "Notes") <= 130, n .. " notes stay short")
 	end
-	eq(W.TocField("ForeverScribe", "Version"), "0.11.0"); eq(ForeverScribe and ForeverScribe.VERSION or "0.11.0", "0.11.0")
+	eq(W.TocField("ForeverScribe", "Version"), "0.12.0"); eq(ForeverScribe and ForeverScribe.VERSION or "0.12.0", "0.12.0")
 	local toc = assert(io.open(ROOT .. "addon/ForeverScribe/ForeverScribe.toc")):read("*a")
 	truthy(toc:find("\nOptions.lua\n", 1, true) and toc:find("\nOptions.xml\n", 1, true), "Options files listed")
 	truthy(toc:find("\nMinimap.lua\n", 1, true), "Minimap.lua listed")
@@ -1752,7 +1996,7 @@ test("minimap button: shown by default on the minimap edge; drag moves it and th
 	local seen = {}
 	for _, l in ipairs(GameTooltip.lines or {}) do seen[#seen + 1] = tostring(l.left) end
 	local text = table.concat(seen, "\n")
-	truthy(text:find("ForeverScribe", 1, true) and text:find("v0.11.0 · saved just now", 1, true) and text:find("Drag: move", 1, true), text)
+	truthy(text:find("ForeverScribe", 1, true) and text:find("v0.12.0 · saved just now", 1, true) and text:find("Drag: move", 1, true), text)
 	b.scripts.OnLeave(b)
 	-- survives /reload; /scribe minimap off hides it and that survives too
 	W.Relog(true)
@@ -1786,10 +2030,10 @@ test("minimap button: offsets for round and square minimaps; no Minimap frame is
 end)
 
 test("addon list: captured at login and again at logout, so a session that ends within seconds saves the current list", function()
-	W.addonList[1].version = "0.11.0"
+	W.addonList[1].version = "0.12.0"
 	W.Boot()
 	local a = C().addons
-	truthy(a and a.list and a.list[1].version == "0.11.0", "addon list stored at login, before any delayed scan")
+	truthy(a and a.list and a.list[1].version == "0.12.0", "addon list stored at login, before any delayed scan")
 	ForeverScribeDB.chars[ForeverScribe.charKey].addons = { list = { { name = "Stale", version = "0.9.0" } }, capturedAt = 1 }
 	-- logout (or /reload) refreshes it before the game writes the file, even with no time for the delayed scan
 	W.Fire("PLAYER_LEAVING_WORLD"); W.Fire("PLAYER_LOGOUT")
@@ -1993,6 +2237,33 @@ if FIXTURES then
 	W.auras[3] = { spellId = 2645, name = "Ghost Wolf", applications = 0, expirationTime = 0, duration = 0 } -- no timer
 	W.Boot(); W.Advance(30)
 	W.WriteSV(FIXTURES .. "/sv_v11.lua")
+	-- v0.12 fixture: two Forever characters with the same first name (mage + rogue, GUIDs, surnames, empty realm),
+	-- an older pre-0.12 record holding both, and a Goonberg price export
+	-- (sv_v12_merged_1/2: what a pre-0.12 addon saved after a mage session, then a rogue session, under one ":Pixelpop")
+	dofile(ROOT .. "tests/lua/wow_stub.lua")
+	W.Reset(); W.ROOT = ROOT
+	W.player.realm = ""
+	local mageDone, rogueDone = { [33] = true, [783] = true, [7] = true }, { [33] = true, [9001] = true }
+	ForeverScribeCharDB = { key = ":Pixelpop" } -- the key pre-0.12 versions made from an empty realm name
+	W.Boot(); W.player.level = 24; W.Fire("PLAYER_LEVEL_UP", 24); W.Advance(5)
+	local HDR = "-- synthetic fixture from the Forever-Test simulator (Forever's realm name reads empty)\n"
+	local function writeV12(name)
+		local f = assert(io.open(FIXTURES .. "/" .. name, "w")); f:write(HDR .. W.SerializeSV("ForeverScribeDB", ForeverScribeDB)); f:close()
+	end
+	writeV12("sv_v12_merged_1.lua")
+	W.Relog(false, { beforeBoot = function() W.player.class, W.player.level, W.completed = "ROGUE", 9, rogueDone end })
+	W.Advance(5)
+	writeV12("sv_v12_merged_2.lua")
+	goonMarket(5)
+	W.Relog(false, { beforeBoot = function()
+		foreverChar({ guid = GUID_MAGE, surname = "Sparkwick", class = "MAGE", level = 25 }); W.completed = mageDone
+	end })
+	ForeverScribe.Slash("goonberg on"); W.Advance(70)
+	W.Relog(false, { beforeBoot = function()
+		foreverChar({ guid = GUID_ROGUE, surname = "Quickstep", class = "ROGUE", level = 10 }); W.completed = rogueDone
+	end })
+	W.Advance(5)
+	writeV12("sv_v12.lua")
 	print("\nfixtures written to " .. FIXTURES)
 end
 

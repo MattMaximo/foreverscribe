@@ -72,6 +72,10 @@ wowgg_key = ""
 market = ""
 # The AH's cut of a sale for craft profit (percent). Empty = the rate your own AH sale invoices show, else 5.
 cut = ""
+# 0.12: Goonberg Terminal's in-game prices, exported by the addon when you turn it on in game (/scribe goonberg on,
+# or Options > ForeverScribe > Agent AH prices). `ah` prefers them while they are at most this many days old,
+# else uses wow.gg (when enabled above). They need no key and nothing here has to be on.
+goonberg_max_age_days = 3
 
 [wowhead]
 # Wowhead Forever cache (tooltips, parsed pages). Default <data_dir>/wowhead-cache.

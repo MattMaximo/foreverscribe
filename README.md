@@ -92,6 +92,19 @@ as *kind + item name*; every other line is dropped unread. Player names from mai
 stored, and macro bodies are never read; NPC sightings skip players, pets and anything secret. The only thing the
 companion ever puts into the game folder is the data-only route file (`route write`), which you load with `/fs go`. See [`docs/CAPTURE-MATRIX.md`](docs/CAPTURE-MATRIX.md) for every API used.
 
+## What's new in 0.12
+
+- **Characters with the same name stay apart.** Forever lets several characters share a first name and its realm name
+  reads empty, so older versions merged them (one character's gear, both quest histories). Each character is now
+  keyed by its unique game ID; your existing history is split per character automatically on upgrade (the database
+  is backed up first). `foreverscribe characters` lists each one; pick with `--char Name-class`, `Name-Surname` or
+  its number. A name that matches two characters asks which one instead of guessing.
+- **Your agent sees Goonberg's prices.** Opt in with `/scribe goonberg on` (or Options → Agent AH prices): with
+  Goonberg Terminal installed, ForeverScribe saves the prices Goonberg shows you in game, and `foreverscribe ah`
+  answers from them first ("Goonberg (in-game)", with their date), falling back to wow.gg. Details:
+  [`docs/PRICES.md`](docs/PRICES.md).
+- Upgrading: re-run the installer, then **fully restart WoW** (new file + a per-character saved file).
+
 ## What's new in 0.11
 
 - **Profession profit priced by Goonberg Terminal.** Cost to craft / Sells for / Profit in the profession window now
@@ -163,8 +176,9 @@ an arrow to each stop, the next one set as you arrive. The agent writes the rout
 
 - **Save reminder**: WoW writes SavedVariables only on `/reload`, logout or exit. `/scribe remind 30` (or installer
   `--remind 30`) prints one chat line after 30 minutes without a save. Off by default.
-- **Auction-house prices for your agent** (`ah`, `craft --profit`): off by default; see `[ah]` in
-  [`config.example.toml`](config.example.toml) for why. They stay on the agent side; nothing goes into the game.
+- **Auction-house prices for your agent** (`ah`, `craft --profit`): Goonberg Terminal's in-game prices with
+  `/scribe goonberg on` (0.12), and/or wow.gg (off by default; see `[ah]` in [`config.example.toml`](config.example.toml)
+  for why). Nothing goes into the game.
 - **Other addons' SavedVariables** (e.g. Forever Forge, Polestar): listed in `[sync] extra_saved_variables` (matched
   in the account folder and every character's folder), shipped alongside; Polestar's is parsed, others kept raw until
   a parser exists (`foreverscribe files`).

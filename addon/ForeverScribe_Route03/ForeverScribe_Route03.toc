@@ -2,7 +2,7 @@
 ## Title: ForeverScribe · Agent waypoints 3 of 3
 ## Notes: Waypoints your agent sends for /fs go. Leave it enabled.
 ## Author: ForeverScribe contributors
-## Version: 0.11.0
+## Version: 0.12.0
 ## IconTexture: Interface\ICONS\INV_Scroll_04
 ## Group: ForeverScribe
 ## LoadOnDemand: 1
